@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import os
 from typing import Any
 
 from openjarvis.core.registry import ToolRegistry
@@ -19,8 +20,30 @@ class _BrowserSession:
         self._page = None
 
     def _ensure_browser(self) -> None:
+        # DOIT tourner sur _POOL : voir le commentaire du proxy plus bas.
         if self._page is not None:
-            return
+            # Auto-cicatrisation (2026-08-02) : si le Chromium est mort (crash,
+            # kill d'un ancien serveur), l'objet restait en memoire et CHAQUE
+            # appel echouait pour toujours (vecu : trois "clic echoue" de suite
+            # a la voix). On teste la vie de la page ; morte = on repart a
+            # neuf. Nettoyage INLINE : close() soumettrait au pool depuis le
+            # pool lui-meme, deadlock garanti (un seul worker).
+            try:
+                if not self._page.is_closed():
+                    return
+            except Exception:
+                pass
+            try:
+                if self._browser:
+                    self._browser.close()
+            except Exception:
+                pass
+            try:
+                if self._playwright:
+                    self._playwright.stop()
+            except Exception:
+                pass
+            self._playwright = self._browser = self._page = None
         try:
             from playwright.sync_api import sync_playwright
         except ImportError:
@@ -28,20 +51,78 @@ class _BrowserSession:
                 "playwright not installed. Install with: uv sync --extra browser"
             )
         self._playwright = sync_playwright().start()
-        self._browser = self._playwright.chromium.launch(headless=True)
-        self._page = self._browser.new_page()
+        # Patch local (2026-07-31) : fenetre VISIBLE par defaut. Darius veut
+        # VOIR Dan agir ("des trucs visuels que je peux voir") ; le pont
+        # extension de page-agent (beta) echoue, ce navigateur natif prend le
+        # relais. Profil persistant : les logins survivent entre les sessions
+        # (premiere connexion a la main, ensuite Dan est connecte).
+        headless = os.environ.get("DAN_BROWSER_HEADLESS", "0") == "1"
+        profile = os.environ.get(
+            "DAN_BROWSER_PROFILE",
+            os.path.expanduser("~/.openjarvis/browser-profile"),
+        )
+        ctx = self._playwright.chromium.launch_persistent_context(
+            profile,
+            headless=headless,
+            viewport={"width": 1280, "height": 850},
+            args=["--window-size=1280,900"],
+        )
+        self._browser = ctx
+        self._page = ctx.pages[0] if ctx.pages else ctx.new_page()
 
     @property
     def page(self):
-        self._ensure_browser()
-        return self._page
+        # Patch local (2026-07-31) : l'API sync de Playwright refuse d'etre
+        # appelee depuis un autre thread que celui qui l'a demarree (greenlet :
+        # "cannot switch to a different thread"). Or FastAPI execute chaque
+        # appel d'outil sur un thread de pool DIFFERENT : navigate sur le
+        # thread A, click sur le B -> crash systematique au 2e outil. Toutes
+        # les operations passent donc par _POOL (1 seul worker) via un proxy
+        # recursif : les outils n'ont pas change d'une ligne.
+        _POOL.submit(self._ensure_browser).result(timeout=120)
+        return _ThreadProxy(self._page)
 
     def close(self) -> None:
-        if self._browser:
-            self._browser.close()
-        if self._playwright:
-            self._playwright.stop()
-        self._playwright = self._browser = self._page = None
+        def _do() -> None:
+            if self._browser:
+                self._browser.close()
+            if self._playwright:
+                self._playwright.stop()
+            self._playwright = self._browser = self._page = None
+
+        _POOL.submit(_do).result(timeout=30)
+
+
+import concurrent.futures as _futures
+
+_POOL = _futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="dan-browser")
+
+
+def _is_playwright(obj: Any) -> bool:
+    return type(obj).__module__.startswith("playwright")
+
+
+class _ThreadProxy:
+    """Rejoue chaque acces et chaque appel sur le thread dedie _POOL.
+
+    Les objets Playwright renvoyes (Locator, Response...) sont eux-memes
+    proxifies, donc les chaines comme page.get_by_text(x).click() restent
+    entierement sur le bon thread.
+    """
+
+    def __init__(self, obj: Any) -> None:
+        object.__setattr__(self, "_obj", obj)
+
+    def __getattr__(self, name: str) -> Any:
+        target = object.__getattribute__(self, "_obj")
+        attr = _POOL.submit(getattr, target, name).result(timeout=120)
+        if callable(attr):
+            def _call(*args: Any, **kwargs: Any) -> Any:
+                result = _POOL.submit(attr, *args, **kwargs).result(timeout=120)
+                return _ThreadProxy(result) if _is_playwright(result) else result
+
+            return _call
+        return _ThreadProxy(attr) if _is_playwright(attr) else attr
 
 
 _session = _BrowserSession()

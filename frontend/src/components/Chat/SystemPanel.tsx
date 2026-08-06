@@ -2,8 +2,6 @@ import { useState, useEffect, useCallback } from 'react';
 import {
   Zap,
   Activity,
-  Thermometer,
-  DollarSign,
   TrendingDown,
   Cloud,
   HardDrive,
@@ -14,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '../../lib/store';
 import { getBase } from '../../lib/api';
+import { HudGauge } from '../hud/HudGauge';
 
 interface EnergyData {
   total_energy_j?: number;
@@ -90,8 +89,8 @@ export function SystemPanel() {
         className="flex items-center justify-between px-4 py-3 shrink-0"
         style={{ borderBottom: '1px solid var(--color-border)' }}
       >
-        <span className="text-xs font-semibold tracking-wide uppercase" style={{ color: 'var(--color-text-secondary)' }}>
-          System
+        <span className="hud-title text-xs" style={{ color: 'var(--color-accent)' }}>
+          Instruments
         </span>
         <button
           onClick={toggleSystemPanel}
@@ -106,40 +105,64 @@ export function SystemPanel() {
       <div className="flex flex-col gap-4 p-4">
         {/* Session Stats */}
         <section>
-          <h4 className="text-[11px] font-medium uppercase tracking-wide mb-2" style={{ color: 'var(--color-text-tertiary)' }}>
-            Session
-          </h4>
+          <h4 className="hud-label mb-1">Session</h4>
+          <div className="hud-rail mb-3" />
           <div className="grid grid-cols-2 gap-2">
-            <MiniStat icon={Hash} label="Requests" value={String(savings?.total_calls ?? telemetry?.total_requests ?? 0)} />
-            <MiniStat icon={Hash} label="Output Tokens" value={formatNumber(savings?.total_completion_tokens ?? telemetry?.total_tokens ?? 0)} />
+            <MiniStat icon={Hash} label="Requetes" value={String(savings?.total_calls ?? telemetry?.total_requests ?? 0)} />
+            <MiniStat icon={Hash} label="Jetons sortis" value={formatNumber(savings?.total_completion_tokens ?? telemetry?.total_tokens ?? 0)} />
           </div>
         </section>
 
-        {/* Device */}
+        {/* Machine. Seules les valeurs bornees passent en jauge : une jauge sur
+            un compteur cumulatif serait un cadran qui ne veut rien dire. */}
         <section>
-          <h4 className="text-[11px] font-medium uppercase tracking-wide mb-2" style={{ color: 'var(--color-text-tertiary)' }}>
-            Device
-          </h4>
-          <div className="grid grid-cols-2 gap-2">
-            {energy?.cpu_temp_c != null && (
-              <MiniStat icon={Thermometer} label="CPU Temp" value={String(Math.round(energy.cpu_temp_c))} unit="°C" />
-            )}
-            {energy?.gpu_temp_c != null && (
-              <MiniStat icon={Thermometer} label="GPU Temp" value={String(Math.round(energy.gpu_temp_c))} unit="°C" />
-            )}
-            <MiniStat
-              icon={Zap}
-              label="Power"
-              value={(liveEnergy?.power_w ?? energy?.avg_power_w ?? 0).toFixed(1)}
+          <h4 className="hud-label mb-1">Machine</h4>
+          <div className="hud-rail mb-3" />
+
+          <div className="flex items-start justify-center gap-3 mb-3">
+            <HudGauge
+              value={liveEnergy?.power_w ?? energy?.avg_power_w ?? 0}
+              max={65}
+              label="Puiss."
               unit="W"
+              size={104}
             />
+            {energy?.cpu_temp_c != null && (
+              <HudGauge
+                value={energy.cpu_temp_c}
+                max={100}
+                label="CPU"
+                unit="°C"
+                size={104}
+                tone={energy.cpu_temp_c > 80 ? 'error' : energy.cpu_temp_c > 65 ? 'amber' : 'accent'}
+              />
+            )}
+            {energy?.cpu_temp_c == null && energy?.gpu_temp_c != null && (
+              <HudGauge
+                value={energy.gpu_temp_c}
+                max={100}
+                label="GPU"
+                unit="°C"
+                size={104}
+                tone={energy.gpu_temp_c > 80 ? 'error' : 'accent'}
+              />
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
             <MiniStat
               icon={Activity}
-              label="Energy"
+              label="Energie"
               value={(
                 ((liveEnergy?.energy_j ?? energy?.total_energy_j ?? 0) / 1000)
               ).toFixed(1)}
               unit="kJ"
+            />
+            <MiniStat
+              icon={Zap}
+              label="Par jeton"
+              value={(energy?.energy_per_token_j ?? 0).toFixed(2)}
+              unit="J"
             />
           </div>
         </section>
@@ -147,14 +170,13 @@ export function SystemPanel() {
 
         {/* Cost Comparison */}
         <section>
-          <h4 className="text-[11px] font-medium uppercase tracking-wide mb-2" style={{ color: 'var(--color-text-tertiary)' }}>
-            Cost Comparison
-          </h4>
+          <h4 className="hud-label mb-1">Cout compare</h4>
+          <div className="hud-rail mb-3" />
 
           {/* Local */}
           <div
-            className="flex items-center gap-2 rounded-lg px-3 py-2 mb-2"
-            style={{ background: 'var(--color-accent-subtle)', border: '1px solid var(--color-accent)' }}
+            className="hud-cut hud-cut-sm flex items-center gap-2 px-3 py-2 mb-2"
+            style={{ background: 'var(--color-accent-subtle)' }}
           >
             <HardDrive size={14} style={{ color: 'var(--color-accent)' }} />
             <div className="flex-1 min-w-0">
@@ -173,11 +195,8 @@ export function SystemPanel() {
               return (
                 <div
                   key={provider.name}
-                  className="flex items-center gap-2 rounded-lg px-3 py-2"
-                  style={{
-                    background: provider.primary ? 'var(--color-bg-secondary)' : 'var(--color-bg-secondary)',
-                    border: provider.primary ? '1px solid var(--color-border-accent, var(--color-accent))' : '1px solid transparent',
-                  }}
+                  className={`flex items-center gap-2 px-3 py-2 ${provider.primary ? 'hud-cut hud-cut-sm' : 'rounded-md'}`}
+                  style={{ background: 'var(--color-bg-secondary)' }}
                 >
                   <Cloud size={14} style={{ color: 'var(--color-text-tertiary)' }} />
                   <div className="flex-1 min-w-0">
@@ -286,17 +305,14 @@ function MiniStat({
   unit?: string;
 }) {
   return (
-    <div
-      className="rounded-lg px-2.5 py-2"
-      style={{ background: 'var(--color-bg-secondary)', border: '1px solid var(--color-border)' }}
-    >
+    <div className="hud-cut hud-cut-sm hud-block px-2.5 py-2">
       <div className="flex items-center gap-1 mb-0.5">
         <Icon size={10} style={{ color: 'var(--color-accent)' }} />
-        <span className="text-[10px]" style={{ color: 'var(--color-text-tertiary)' }}>
+        <span className="hud-label" style={{ fontSize: '0.5625rem', letterSpacing: '0.1em' }}>
           {label}
         </span>
       </div>
-      <div className="text-sm font-semibold" style={{ color: 'var(--color-text)' }}>
+      <div className="hud-mono text-sm font-semibold" style={{ color: 'var(--color-text)' }}>
         {value}
         {unit && (
           <span className="text-[10px] font-normal ml-0.5" style={{ color: 'var(--color-text-tertiary)' }}>

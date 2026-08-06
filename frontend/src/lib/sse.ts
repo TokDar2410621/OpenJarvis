@@ -7,6 +7,8 @@ export interface ChatRequest {
   stream: true;
   temperature?: number;
   max_tokens?: number;
+  // Dan: "mode outils" -> le serveur passe par l'orchestrator (Cerveau + outils).
+  agent_mode?: boolean;
 }
 
 export async function* streamChat(
@@ -62,7 +64,7 @@ export async function* streamResearch(
   query: string,
   signal?: AbortSignal,
 ): AsyncGenerator<ResearchEvent> {
-  // /api/research is mounted at the server root — strip any trailing /v1
+  // /api/research is mounted at the server root - strip any trailing /v1
   // from the base so configurations like "http://host:8000/v1" still resolve.
   const base = getBase().replace(/\/v1\/?$/, '');
   const response = await fetch(`${base}/api/research`, {

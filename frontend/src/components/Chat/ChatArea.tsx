@@ -4,19 +4,21 @@ import { MessageBubble } from './MessageBubble';
 import { InputArea } from './InputArea';
 import { StreamingDots } from './StreamingDots';
 import { useAppStore } from '../../lib/store';
-import { Sparkles, PanelRightOpen, PanelRightClose, Database, MessageSquare, X } from 'lucide-react';
+import { PanelRightOpen, PanelRightClose, Database, MessageSquare, X } from 'lucide-react';
 import { listConnectors } from '../../lib/connectors-api';
+import { HudCore } from '../hud/HudCore';
 
 function getGreeting(): string {
   const hour = new Date().getHours();
-  if (hour < 12) return 'Good morning';
-  if (hour < 18) return 'Good afternoon';
-  return 'Good evening';
+  if (hour < 12) return 'Bonjour Darius';
+  if (hour < 18) return 'Bon apres-midi';
+  return 'Bonsoir Darius';
 }
 
 export function ChatArea() {
   const messages = useAppStore((s) => s.messages);
   const streamState = useAppStore((s) => s.streamState);
+  const voice = useAppStore((s) => s.voice);
   const systemPanelOpen = useAppStore((s) => s.systemPanelOpen);
   const toggleSystemPanel = useAppStore((s) => s.toggleSystemPanel);
   const navigate = useNavigate();
@@ -48,6 +50,21 @@ export function ChatArea() {
   const isEmpty = messages.length === 0 && !streamState.isStreaming;
 
   const PanelIcon = systemPanelOpen ? PanelRightClose : PanelRightOpen;
+
+  // L'orbe est le visage de Dan : il ne disparait JAMAIS (2026-08-02). Avant,
+  // il ne vivait que sur l'ecran vide ; le premier tour vocal ecrit dans le
+  // chat le faisait disparaitre. Grand sur l'accueil, mini au-dessus du fil.
+  const orbState =
+    voice.speaking ? 'agent' : voice.thinking || streamState.isStreaming ? 'thinking' : 'idle';
+  const orbLabel = voice.speaking
+    ? 'Dan parle'
+    : voice.thinking
+      ? 'Dan reflechit'
+      : voice.status === 'connected'
+        ? 'Dan ecoute'
+        : 'En ligne';
+  const orbColor =
+    voice.status === 'connected' ? 'var(--color-accent)' : 'var(--color-text-tertiary)';
 
   return (
     <div className="flex flex-col h-full">
@@ -99,53 +116,56 @@ export function ChatArea() {
       >
         {isEmpty ? (
           <div className="flex flex-col items-center justify-center h-full px-4">
-            <div
-              className="w-12 h-12 rounded-2xl flex items-center justify-center mb-4"
-              style={{ background: 'var(--color-accent-subtle)', color: 'var(--color-accent)' }}
+            {/* L'orbe est le visage de la voix : il rayonne quand Dan parle,
+                s'accelere quand un outil travaille, respire quand il ecoute.
+                Le chat texte ne le pilote qu'en l'absence de session vocale. */}
+            <HudCore state={orbState} size={232} />
+
+            <h2
+              className="hud-title text-2xl mt-8 mb-1.5"
+              style={{ color: 'var(--color-text)' }}
             >
-              <Sparkles size={24} />
-            </div>
-            <h2 className="text-xl font-semibold mb-2" style={{ color: 'var(--color-text)' }}>
               {getGreeting()}
             </h2>
-            <p className="text-sm text-center max-w-sm mb-6" style={{ color: 'var(--color-text-secondary)' }}>
-              Ask anything. Your AI runs locally — private, fast, and always available.
+            <p
+              className="hud-label mb-1"
+              style={{ color: 'var(--color-text-secondary)', letterSpacing: '0.22em' }}
+            >
+              Systeme local
+            </p>
+            <p className="hud-status mb-8" style={{ color: orbColor }}>
+              {orbLabel}
             </p>
 
-            {/* Quick action hints */}
+            {/* Acces rapides */}
             <div className="flex gap-3">
               <button
                 onClick={() => navigate('/data-sources')}
-                className="flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs cursor-pointer transition-colors"
-                style={{
-                  background: 'var(--color-bg-secondary)',
-                  border: '1px solid var(--color-border)',
-                  color: 'var(--color-text-secondary)',
-                }}
-                onMouseEnter={(e) => (e.currentTarget.style.borderColor = 'var(--color-accent)')}
-                onMouseLeave={(e) => (e.currentTarget.style.borderColor = 'var(--color-border)')}
+                className="hud-cut hud-cut-sm hud-block flex items-center gap-2 px-4 py-2.5 text-xs cursor-pointer"
+                style={{ color: 'var(--color-text-secondary)' }}
               >
                 <Database size={14} style={{ color: 'var(--color-accent)' }} />
-                Connect Data Sources
+                <span className="hud-label">Sources de donnees</span>
               </button>
               <button
                 onClick={() => { navigate('/data-sources'); setTimeout(() => window.dispatchEvent(new CustomEvent('switch-tab', { detail: 'messaging' })), 100); }}
-                className="flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs cursor-pointer transition-colors"
-                style={{
-                  background: 'var(--color-bg-secondary)',
-                  border: '1px solid var(--color-border)',
-                  color: 'var(--color-text-secondary)',
-                }}
-                onMouseEnter={(e) => (e.currentTarget.style.borderColor = 'var(--color-accent)')}
-                onMouseLeave={(e) => (e.currentTarget.style.borderColor = 'var(--color-border)')}
+                className="hud-cut hud-cut-sm hud-block flex items-center gap-2 px-4 py-2.5 text-xs cursor-pointer"
+                style={{ color: 'var(--color-text-secondary)' }}
               >
                 <MessageSquare size={14} style={{ color: 'var(--color-accent)' }} />
-                Set Up Messaging Channels
+                <span className="hud-label">Canaux de messagerie</span>
               </button>
             </div>
           </div>
         ) : (
           <div className="max-w-[var(--chat-max-width)] mx-auto px-4 py-6">
+            {/* Mini-orbe permanent en tete du fil : le visage reste. */}
+            <div className="flex flex-col items-center pb-4">
+              <HudCore state={orbState} size={92} />
+              <span className="hud-status mt-2" style={{ color: orbColor, fontSize: '0.6rem' }}>
+                {orbLabel}
+              </span>
+            </div>
             {messages.map((msg, i) => {
               const isLastAssistant =
                 i === messages.length - 1 && msg.role === 'assistant';
@@ -160,7 +180,7 @@ export function ChatArea() {
             {(() => {
               if (!streamState.isStreaming || streamState.content !== '') return null;
               // For research messages the ResearchTimeline handles its own
-              // pre-content loading state — suppress the generic dots.
+              // pre-content loading state - suppress the generic dots.
               const last = messages[messages.length - 1];
               if (last?.role === 'assistant' && last.isResearch) return null;
               return (

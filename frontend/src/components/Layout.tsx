@@ -3,6 +3,7 @@ import { Outlet, useNavigate } from 'react-router';
 import { ApprovalBell } from './ApprovalBell';
 import { Sidebar } from './Sidebar/Sidebar';
 import { SystemPulse } from './SystemPulse';
+import { VoiceControl } from './hud/VoiceControl';
 import { useAppStore } from '../lib/store';
 import { checkHealth } from '../lib/api';
 
@@ -29,6 +30,10 @@ export function Layout() {
       <div className="hud-backdrop" aria-hidden="true" />
       <SystemPulse apiReachable={apiReachable} />
       <ApprovalBell />
+      {/* Bouton voix : a gauche de la cloche (elle est fixed top-2 right-3) */}
+      <div className="fixed top-2 right-14 z-40">
+        <VoiceControl />
+      </div>
 
       {/* Health check banner */}
       {apiReachable === false && (
@@ -44,7 +49,7 @@ export function Layout() {
             className="w-1.5 h-1.5 rounded-full shrink-0"
             style={{ background: 'var(--color-error)' }}
           />
-          <span>Cannot reach OpenJarvis backend</span>
+          <span>Cannot reach Dan backend</span>
           <button
             onClick={() => navigate('/settings')}
             className="text-sm underline cursor-pointer ml-auto shrink-0"

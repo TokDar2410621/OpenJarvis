@@ -93,7 +93,7 @@ export const SOURCE_CATALOG: ConnectorMeta[] = [
     unitLabel: 'emails',
     steps: [
       {
-        label: 'Make sure 2-Step Verification is enabled, then generate a 16-character App Password (Mail / Other / "OpenJarvis"). Paste it below \u2014 spaces are fine, and use the app password, not your regular Gmail password.',
+        label: 'Make sure 2-Step Verification is enabled, then generate a 16-character App Password (Mail / Other / "Dan"). Paste it below \u2014 spaces are fine, and use the app password, not your regular Gmail password.',
         url: 'https://myaccount.google.com/apppasswords',
         urlLabel: 'How to get an app password \u2192',
       },
@@ -118,7 +118,7 @@ export const SOURCE_CATALOG: ConnectorMeta[] = [
     unitLabel: 'messages',
     steps: [
       {
-        label: 'Go to api.slack.com/apps and click "Create New App" → choose "From scratch". Name it "OpenJarvis" and pick your workspace',
+        label: 'Go to api.slack.com/apps and click "Create New App" → choose "From scratch". Name it "Dan" and pick your workspace',
         url: 'https://api.slack.com/apps',
         urlLabel: 'Open Slack Apps',
       },
@@ -132,10 +132,10 @@ export const SOURCE_CATALOG: ConnectorMeta[] = [
         label: 'In the left sidebar, click "Install App" → click "Install to Workspace" → click "Allow". After installing, copy the "User OAuth Token" that appears (starts with xoxp-, NOT xoxb-)',
       },
       {
-        label: 'Paste the user token below. Sync indexes every channel, private channel, DM, and group DM you have access to — no need to invite anything to channels',
+        label: 'Paste the user token below. Sync indexes every channel, private channel, DM, and group DM you have access to - no need to invite anything to channels',
       },
       {
-        label: '(Optional) Set the app icon: in the left sidebar click "Basic Information" → scroll to "Display Information" → upload the OpenJarvis logo',
+        label: '(Optional) Set the app icon: in the left sidebar click "Basic Information" → scroll to "Display Information" → upload the Dan logo',
         url: 'https://github.com/open-jarvis/OpenJarvis/blob/main/assets/openjarvis-slack-icon.jpg',
         urlLabel: 'Download icon',
       },
@@ -155,7 +155,7 @@ export const SOURCE_CATALOG: ConnectorMeta[] = [
     unitLabel: 'pages',
     steps: [
       {
-        label: 'Go to notion.so/profile/integrations → click "+ New integration". Name it "OpenJarvis", select your workspace, and click Submit',
+        label: 'Go to notion.so/profile/integrations → click "+ New integration". Name it "Dan", select your workspace, and click Submit',
         url: 'https://www.notion.so/profile/integrations',
         urlLabel: 'Open Notion Integrations',
       },
@@ -163,7 +163,7 @@ export const SOURCE_CATALOG: ConnectorMeta[] = [
         label: 'Copy the "Internal Integration Secret" (starts with ntn_) and paste it below',
       },
       {
-        label: 'To share ALL your pages at once: open any top-level page → click "..." (top right) → "Connections" → "Add connections" → search "OpenJarvis" → click it. This shares the page and all its sub-pages. Repeat for each top-level page, or share your entire workspace by doing this on every root page',
+        label: 'To share ALL your pages at once: open any top-level page → click "..." (top right) → "Connections" → "Add connections" → search "Dan" → click it. This shares the page and all its sub-pages. Repeat for each top-level page, or share your entire workspace by doing this on every root page',
       },
       {
         label: 'Tip: if you have a single top-level page that contains everything, sharing just that one page will share all nested sub-pages automatically',
@@ -207,7 +207,7 @@ export const SOURCE_CATALOG: ConnectorMeta[] = [
         label: 'Click the "+" button at the bottom of the list. Navigate to Applications → Utilities → select "Terminal.app" (or iTerm2/Warp if you use those). If you\'re using the desktop app, also add "OpenJarvis.app" from Applications',
       },
       {
-        label: 'Toggle the switch ON next to each app you added. Close and reopen your terminal (or restart OpenJarvis). iMessage data will be detected automatically — no credentials needed',
+        label: 'Toggle the switch ON next to each app you added. Close and reopen your terminal (or restart Dan). iMessage data will be detected automatically - no credentials needed',
       },
     ],
   },
@@ -229,7 +229,7 @@ export const SOURCE_CATALOG: ConnectorMeta[] = [
         label: 'Alternatively, open Finder → navigate to your vault folder (it contains a hidden .obsidian directory). Right-click the folder → "Copy as Pathname" to get the full path',
       },
       {
-        label: 'Paste the full path below. OpenJarvis will index all .md files in the vault',
+        label: 'Paste the full path below. Dan will index all .md files in the vault',
       },
     ],
     inputFields: [
@@ -247,7 +247,7 @@ export const SOURCE_CATALOG: ConnectorMeta[] = [
     unitLabel: 'files',
     steps: [
       {
-        label: 'Go to Google Cloud Console → create a new project (or select an existing one). Give it any name (e.g. "OpenJarvis")',
+        label: 'Go to Google Cloud Console → create a new project (or select an existing one). Give it any name (e.g. "Dan")',
         url: 'https://console.cloud.google.com/projectcreate',
         urlLabel: 'Create Project',
       },
@@ -356,7 +356,7 @@ export const SOURCE_CATALOG: ConnectorMeta[] = [
         label: 'Click the "+" button at the bottom of the list. Navigate to Applications → Utilities → select "Terminal.app" (or iTerm2/Warp if you use those). If you\'re using the desktop app, also add "OpenJarvis.app" from Applications',
       },
       {
-        label: 'Toggle the switch ON next to each app you added. Close and reopen your terminal (or restart OpenJarvis). Apple Notes will be detected automatically — no credentials needed',
+        label: 'Toggle the switch ON next to each app you added. Close and reopen your terminal (or restart Dan). Apple Notes will be detected automatically - no credentials needed',
       },
     ],
   },
@@ -377,7 +377,7 @@ export const SOURCE_CATALOG: ConnectorMeta[] = [
         label: 'Click the "+" button at the bottom of the list. Navigate to Applications → Utilities → select "Terminal.app" (or iTerm2/Warp if you use those). If you\'re using the desktop app, also add "OpenJarvis.app" from Applications',
       },
       {
-        label: 'Toggle the switch ON next to each app you added. Close and reopen your terminal (or restart OpenJarvis). Apple Contacts will be detected automatically — no credentials needed',
+        label: 'Toggle the switch ON next to each app you added. Close and reopen your terminal (or restart Dan). Apple Contacts will be detected automatically - no credentials needed',
       },
     ],
   },
@@ -392,7 +392,7 @@ export const SOURCE_CATALOG: ConnectorMeta[] = [
     unitLabel: 'emails',
     steps: [
       {
-        label: 'Go to the Azure Portal → App Registrations → click "+ New registration". Name it "OpenJarvis", select "Accounts in this organizational directory only", and click Register',
+        label: 'Go to the Azure Portal → App Registrations → click "+ New registration". Name it "Dan", select "Accounts in this organizational directory only", and click Register',
         url: 'https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade',
         urlLabel: 'Open Azure App Registrations',
       },
@@ -422,7 +422,7 @@ export const SOURCE_CATALOG: ConnectorMeta[] = [
     unitLabel: 'files',
     steps: [
       {
-        label: 'Go to the Dropbox App Console and click "Create app". Choose "Scoped access" → "Full Dropbox" → give it a name (e.g. "OpenJarvis") → click "Create app"',
+        label: 'Go to the Dropbox App Console and click "Create app". Choose "Scoped access" → "Full Dropbox" → give it a name (e.g. "Dan") → click "Create app"',
         url: 'https://www.dropbox.com/developers/apps/create',
         urlLabel: 'Open Dropbox App Console',
       },
@@ -456,7 +456,7 @@ export const SOURCE_CATALOG: ConnectorMeta[] = [
         label: 'On the app dashboard, find "WhatsApp" and click "Set up". Follow the prompts to add a WhatsApp test number. Go to "API Setup" and copy the temporary access token',
       },
       {
-        label: 'Copy your "Phone Number ID" (shown on the API Setup page) and the access token. Paste them below separated by a colon — e.g. 123456789:EAABx...',
+        label: 'Copy your "Phone Number ID" (shown on the API Setup page) and the access token. Paste them below separated by a colon - e.g. 123456789:EAABx...',
       },
     ],
     inputFields: [

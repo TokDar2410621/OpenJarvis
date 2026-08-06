@@ -43,7 +43,7 @@ export function UpdateChecker() {
         setDismissed(false);
       }
     } catch {
-      // Silently ignore — likely running in browser or no update available
+      // Silently ignore - likely running in browser or no update available
     }
   }, []);
 

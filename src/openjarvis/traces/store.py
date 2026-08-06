@@ -122,8 +122,8 @@ class TraceStore:
                 trace.ended_at,
                 trace.total_tokens,
                 trace.total_latency_seconds,
-                json.dumps(trace.metadata),
-                json.dumps(trace.messages),
+                json.dumps(trace.metadata, default=str),
+                json.dumps(trace.messages, default=str),
             ),
         )
         for idx, step in enumerate(trace.steps):
@@ -137,9 +137,9 @@ class TraceStore:
                     else step.step_type,
                     step.timestamp,
                     step.duration_seconds,
-                    json.dumps(step.input),
-                    json.dumps(step.output),
-                    json.dumps(step.metadata),
+                    json.dumps(step.input, default=str),
+                    json.dumps(step.output, default=str),
+                    json.dumps(step.metadata, default=str),
                 ),
             )
         self._conn.commit()
@@ -228,7 +228,16 @@ class TraceStore:
     def _on_event(self, event: Event) -> None:
         trace = event.data.get("trace")
         if isinstance(trace, Trace):
-            self.save(trace)
+            # Ne JAMAIS laisser une erreur de sauvegarde de trace casser la
+            # requete en cours (le tracing est secondaire). On log et on continue.
+            try:
+                self.save(trace)
+            except Exception:
+                import logging
+
+                logging.getLogger("openjarvis.traces").warning(
+                    "Echec de sauvegarde de trace (ignore)", exc_info=True
+                )
 
     def update_feedback(self, trace_id: str, score: float) -> bool:
         """Update the feedback score for a trace.

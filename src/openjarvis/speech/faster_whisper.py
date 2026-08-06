@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import tempfile
 from typing import List, Optional
 
@@ -56,11 +57,17 @@ class FasterWhisperBackend(SpeechBackend):
         """Transcribe audio bytes using Faster-Whisper."""
         model = self._ensure_model()
 
-        # Write audio to a temp file (faster-whisper needs a file path)
+        # Write audio to a temp file (faster-whisper needs a file path).
+        # Windows : NamedTemporaryFile(delete=True) garde un handle EXCLUSIF
+        # ouvert -> faster-whisper ne peut pas rouvrir le fichier par son nom
+        # (PermissionError [Errno 13]) et le micro renvoie 500. On ecrit, on
+        # FERME le handle, on transcrit, puis on supprime nous-memes.
         suffix = f".{format}" if not format.startswith(".") else format
-        with tempfile.NamedTemporaryFile(suffix=suffix, delete=True) as tmp:
+        tmp = tempfile.NamedTemporaryFile(suffix=suffix, delete=False)
+        try:
             tmp.write(audio)
             tmp.flush()
+            tmp.close()
 
             kwargs = {}
             if language:
@@ -68,6 +75,11 @@ class FasterWhisperBackend(SpeechBackend):
 
             segments_iter, info = model.transcribe(tmp.name, **kwargs)
             segments_list = list(segments_iter)
+        finally:
+            try:
+                os.unlink(tmp.name)
+            except OSError:
+                pass
 
         # Build result
         text = "".join(seg.text for seg in segments_list).strip()

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import os
+import queue
 import subprocess
+import threading
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any, List, Optional
 
@@ -71,11 +74,54 @@ class StdioTransport(MCPTransport):
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
+            # Le transport stdio MCP est de l'UTF-8 par specification. Sans
+            # `encoding`, text=True decode avec la page de code locale : cp1252
+            # sous Windows, ou le tiret long UTF-8 (E2 80 94) devient "aEUR"" et
+            # chaque accent d'une note du cerveau ressort abime. Vecu le
+            # 2026-08-05 : read-note rendait "Plan de financement aEUR" Darius".
+            # `errors="replace"` evite qu'un octet isole tue tout le transport.
+            encoding="utf-8",
+            errors="replace",
         )
+
+    def _kill_tree(self) -> None:
+        """Tue le sous-processus ET toute sa descendance."""
+        proc = self._process
+        if proc is None:
+            return
+        try:
+            if os.name == "nt":
+                subprocess.run(
+                    ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                    capture_output=True, timeout=10,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+            else:
+                proc.kill()
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
 
     def send(self, request: MCPRequest) -> MCPResponse:
         """Write request as JSON line, read response line."""
         proc = self._process
+        if proc is not None and proc.poll() is not None:
+            # Le serveur est mort depuis le dernier appel : on le relance au
+            # lieu de rendre l'outil indisponible jusqu'au prochain
+            # redemarrage de Dan. Un seul depassement de delai condamnait
+            # l'outil pour la journee (mesure 2026-08-05 : page-agent mort a
+            # 45 s puis « Transport process is not running » en 0,0 s pour
+            # tous les appels suivants, sans qu'aucun message ne le dise).
+            self._process = None
+            proc = None
+        if proc is None:
+            try:
+                self._start()
+                proc = self._process
+            except Exception as exc:
+                raise RuntimeError(f"Transport process is not running: {exc}") from exc
         if proc is None or proc.stdin is None or proc.stdout is None:
             raise RuntimeError("Transport process is not running")
 
@@ -83,7 +129,43 @@ class StdioTransport(MCPTransport):
         proc.stdin.write(line)
         proc.stdin.flush()
 
-        response_line = proc.stdout.readline()
+        # Lecture AVEC timeout. proc.stdout.readline() est bloquant sans limite :
+        # si le serveur MCP se bloque (ex. mcp-remote qui attend une re-auth OAuth
+        # impossible en arriere-plan), tout le serveur Dan gele. On lit donc dans
+        # un thread et on abandonne apres un delai -> erreur propre au lieu d'un gel.
+        timeout = float(os.environ.get("OPENJARVIS_MCP_TIMEOUT", "45"))
+        result_q: "queue.Queue[str]" = queue.Queue(maxsize=1)
+
+        def _reader() -> None:
+            try:
+                result_q.put(proc.stdout.readline())  # type: ignore[union-attr]
+            except Exception:
+                try:
+                    result_q.put("")
+                except Exception:
+                    pass
+
+        threading.Thread(target=_reader, daemon=True).start()
+        try:
+            response_line = result_q.get(timeout=timeout)
+        except queue.Empty:
+            # Le serveur MCP ne repond pas a temps. On tue le sous-processus
+            # bloque pour ne pas desynchroniser les appels suivants.
+            #
+            # ARBRE ENTIER, pas seulement le premier maillon (2026-08-05). La
+            # commande reelle est souvent « cmd /c wrapper.cmd » qui lance npx
+            # qui lance node : quatre niveaux, et .kill() n'en tuait qu'un. Le
+            # node survivant gardait son port, donc tout redemarrage echouait
+            # ensuite sur EADDRINUSE. Vecu avec page-agent : un orphelin a tenu
+            # le port 38401 pendant sept heures et l'outil a disparu de la
+            # liste de Dan, qui repondait a juste titre « je ne peux pas
+            # cliquer ». Darius l'a pris pour un refus.
+            self._kill_tree()
+            self._process = None
+            raise RuntimeError(
+                f"MCP timeout ({timeout:.0f}s) : serveur MCP bloque "
+                "(token expire / re-auth requise ?)"
+            )
         if not response_line:
             raise RuntimeError("No response from subprocess")
         return MCPResponse.from_json(response_line.strip())
@@ -103,10 +185,18 @@ class StdioTransport(MCPTransport):
         proc.stdin.flush()
 
     def close(self) -> None:
-        """Terminate the subprocess."""
+        """Terminate the subprocess ET sa descendance.
+
+        terminate() seul ne tuait que « cmd /c wrapper.cmd » et laissait le
+        node lance par npx vivant avec son port : c'est ainsi que naissaient
+        les orphelins qui bloquaient tous les demarrages suivants.
+        """
         if self._process is not None:
-            self._process.terminate()
-            self._process.wait(timeout=5)
+            self._kill_tree()
+            try:
+                self._process.wait(timeout=5)
+            except Exception:
+                pass
             self._process = None
 
 

@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { Send, Square, Paperclip, Search } from 'lucide-react';
+import { Send, Square, Paperclip, Search, Wrench } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAppStore, generateId } from '../../lib/store';
 import { streamChat, streamResearch } from '../../lib/sse';
@@ -17,7 +17,7 @@ import type {
 } from '../../types';
 
 // While Deep Research is toggled on, poll connected sources for sync
-// progress so we can surface "Searching over N items — sync in progress"
+// progress so we can surface "Searching over N items - sync in progress"
 // next to the toggle. Polling is gated on `enabled` so toggling DR off
 // stops the network chatter immediately.
 function useResearchCorpusSync(enabled: boolean): {
@@ -59,7 +59,7 @@ function useResearchCorpusSync(enabled: boolean): {
         }
         if (!cancelled) setState({ syncing, itemsSynced });
       } catch {
-        // Network blip — leave previous state intact.
+        // Network blip - leave previous state intact.
       }
     };
 
@@ -87,6 +87,8 @@ export function InputArea() {
   const speechEnabled = useAppStore((s) => s.settings.speechEnabled);
   const maxTokens = useAppStore((s) => s.settings.maxTokens);
   const temperature = useAppStore((s) => s.settings.temperature);
+  const agentMode = useAppStore((s) => s.settings.agentMode);
+  const updateSettings = useAppStore((s) => s.updateSettings);
   const createConversation = useAppStore((s) => s.createConversation);
   const addMessage = useAppStore((s) => s.addMessage);
   const updateLastAssistant = useAppStore((s) => s.updateLastAssistant);
@@ -301,7 +303,7 @@ export function InputArea() {
               lastFlush = now;
             }
           } else if (ev.type === 'system_metrics') {
-            // Live GPU sample — feed straight to the System panel so Power
+            // Live GPU sample - feed straight to the System panel so Power
             // (W) and Energy (kJ) tick up in real time as the agent runs.
             useAppStore.getState().setLiveEnergy({
               power_w: ev.power_w,
@@ -352,7 +354,7 @@ export function InputArea() {
         }
       } else {
       for await (const sseEvent of streamChat(
-        { model: selectedModel, messages: apiMessages, stream: true, temperature, max_tokens: maxTokens },
+        { model: selectedModel, messages: apiMessages, stream: true, temperature, max_tokens: maxTokens, agent_mode: agentMode },
         controller.signal,
       )) {
         const eventName = sseEvent.event;
@@ -430,7 +432,7 @@ export function InputArea() {
       }
     } catch (err: any) {
       if (err.name === 'AbortError') {
-        // User cancelled or model switch — keep whatever was accumulated
+        // User cancelled or model switch - keep whatever was accumulated
         if (!accumulatedContent) accumulatedContent = '(Generation stopped)';
       } else {
         const errMsg = err?.message || String(err);
@@ -474,7 +476,7 @@ export function InputArea() {
           }
         }
       } catch {
-        // Not a digest response or server unavailable — skip
+        // Not a digest response or server unavailable - skip
       }
 
       updateLastAssistant(
@@ -499,7 +501,7 @@ export function InputArea() {
       abortRef.current = null;
 
       // Research path updates session counters optimistically from the
-      // `done` event's usage payload — re-fetching here would overwrite
+      // `done` event's usage payload - re-fetching here would overwrite
       // it with a potentially stale snapshot if the server's research
       // telemetry hasn't been merged into /v1/savings yet.
       if (!deepResearch) {
@@ -521,6 +523,7 @@ export function InputArea() {
     deepResearch,
     temperature,
     maxTokens,
+    agentMode,
   ]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -534,6 +537,24 @@ export function InputArea() {
     <div className="px-4 pb-4 pt-2" style={{ maxWidth: 'var(--chat-max-width)', margin: '0 auto', width: '100%' }}>
       <div className="mb-2 flex flex-col gap-1">
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => updateSettings({ agentMode: !agentMode })}
+            disabled={streamState.isStreaming}
+            aria-pressed={agentMode}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs transition-colors cursor-pointer disabled:cursor-default disabled:opacity-50"
+            style={{
+              background: agentMode ? 'var(--color-accent-subtle)' : 'transparent',
+              border: `1px solid ${agentMode ? 'var(--color-accent)' : 'var(--color-border)'}`,
+              color: agentMode ? 'var(--color-accent)' : 'var(--color-text-tertiary)',
+            }}
+            title={agentMode
+              ? 'Mode outils : Dan utilise le Cerveau et ses outils (plus lent, sans frappe en direct)'
+              : 'Mode rapide : reponse en direct, sans outils ni Cerveau'}
+          >
+            <Wrench size={12} />
+            {agentMode ? 'Mode outils' : 'Mode rapide'}
+          </button>
           <button
             type="button"
             onClick={() => setDeepResearch(!deepResearch)}
@@ -560,7 +581,7 @@ export function InputArea() {
             <span key={corpusSync.itemsSynced} className="sync-bump" style={{ color: 'var(--color-text-secondary)' }}>
               {corpusSync.itemsSynced.toLocaleString()}
             </span>{' '}
-            items — sync in progress, results will improve as more data is indexed.
+            items - sync in progress, results will improve as more data is indexed.
           </div>
         )}
       </div>
@@ -577,7 +598,7 @@ export function InputArea() {
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder={selectedModel ? 'Message OpenJarvis...' : 'Pick a model first (⌘K)...'}
+          placeholder={selectedModel ? 'Parle à Dan...' : 'Choisis un modèle (⌘K)...'}
           rows={1}
           className="flex-1 bg-transparent outline-none resize-none text-sm leading-relaxed"
           style={{ color: 'var(--color-text)', maxHeight: '200px' }}
@@ -603,7 +624,7 @@ export function InputArea() {
             <button
               onClick={sendMessage}
               disabled={!input.trim() || modelLoading || !selectedModel}
-              title={selectedModel ? 'Send message' : 'Pick a model first (⌘K)'}
+              title={selectedModel ? 'Envoyer' : 'Choisis un modèle (⌘K)'}
               className="p-2 rounded-xl transition-colors shrink-0 cursor-pointer disabled:opacity-30 disabled:cursor-default"
               style={{
                 background: input.trim() ? 'var(--color-accent)' : 'var(--color-bg-tertiary)',
@@ -616,9 +637,9 @@ export function InputArea() {
         )}
       </div>
       <div className="flex items-center justify-center mt-2 text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>
-        <span>
-          <kbd className="font-mono">Enter</kbd> to send &middot;{' '}
-          <kbd className="font-mono">Shift+Enter</kbd> for new line
+        <span className="hud-label" style={{ letterSpacing: '0.1em' }}>
+          <kbd className="hud-mono">Entrée</kbd> pour envoyer &middot;{' '}
+          <kbd className="hud-mono">Maj+Entrée</kbd> pour une nouvelle ligne
         </span>
       </div>
     </div>

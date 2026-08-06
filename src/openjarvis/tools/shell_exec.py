@@ -22,6 +22,18 @@ _DEFAULT_TIMEOUT = 30
 
 # Environment variables always passed through
 _BASE_ENV_KEYS = ("PATH", "HOME", "USER", "LANG", "TERM")
+# Windows fix (patch local Darius, 2026-06-05) : cmd.exe et PowerShell ont
+# besoin de ces variables pour demarrer. Sans SystemRoot/COMSPEC/etc., toute
+# commande echoue avec une erreur interne (rc 0xFFFF0000 / crypto 0x8009001D).
+# L'allowlist d'origine est pensee Unix. NB: ecrase par un futur `git pull`.
+if os.name == "nt":
+    _BASE_ENV_KEYS = _BASE_ENV_KEYS + (
+        "SystemRoot", "SystemDrive", "windir", "COMSPEC", "PATHEXT",
+        "TEMP", "TMP", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
+        "ProgramData", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432",
+        "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "PSModulePath",
+        "HOMEDRIVE", "HOMEPATH",
+    )
 
 
 @ToolRegistry.register("shell_exec")

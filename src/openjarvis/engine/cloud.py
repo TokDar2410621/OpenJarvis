@@ -250,6 +250,59 @@ def _convert_tools_to_anthropic(
     return result
 
 
+# Patch local (Darius, 2026-06-05) : Gemini n'accepte qu'un sous-ensemble
+# d'OpenAPI dans function_declarations.parameters. Les schemas JSON Schema des
+# outils (surtout MCP/Cerveau) portent des cles non supportees ($schema,
+# additionalProperties, title, default, $id/$ref...) -> erreur 400/500
+# "Extra inputs are not permitted". On nettoie recursivement avant l'envoi.
+# NB: ce patch sera ecrase par un futur git pull.
+# Complete le 2026-07-28 : le rallumage du Cerveau a fait remonter deux outils
+# (get-upload-url, gridar_enable_proof_share) dont le parametre expires_in porte
+# "exclusiveMinimum" -> ValidationError pydantic cote SDK google-genai avant meme
+# l'appel reseau. Ajout des bornes exclusives, de multipleOf et des mots-cles de
+# composition conditionnelle, tous absents du sous-ensemble OpenAPI de Gemini.
+_GEMINI_SCHEMA_STRIP = frozenset(
+    {
+        "$schema", "$id", "$ref", "$defs", "definitions", "additionalProperties",
+        "title", "default", "examples", "const", "patternProperties",
+        "unevaluatedProperties", "$comment",
+        "exclusiveMinimum", "exclusiveMaximum", "multipleOf",
+        "allOf", "not", "if", "then", "else",
+        "dependentRequired", "dependentSchemas",
+        "contentEncoding", "contentMediaType",
+        "readOnly", "writeOnly", "deprecated",
+    }
+)
+
+
+def _sanitize_gemini_schema(obj: Any) -> Any:
+    """Recursively drop JSON-Schema keys that Gemini's function schema rejects.
+
+    Second pass (2026-07-28) : Gemini refuse aussi un `required` qui nomme une
+    propriete absente de `properties` ("property is not defined", erreur 400).
+    Ca arrive des qu'un schema declare ses champs via allOf/$ref, tous deux
+    retires ci-dessus. On realigne donc `required` sur ce qui reste vraiment.
+    """
+    if isinstance(obj, dict):
+        cleaned = {
+            k: _sanitize_gemini_schema(v)
+            for k, v in obj.items()
+            if k not in _GEMINI_SCHEMA_STRIP
+        }
+        if "required" in cleaned:
+            props = cleaned.get("properties")
+            names = set(props) if isinstance(props, dict) else set()
+            kept = [r for r in cleaned["required"] if r in names]
+            if kept:
+                cleaned["required"] = kept
+            else:
+                cleaned.pop("required")
+        return cleaned
+    if isinstance(obj, list):
+        return [_sanitize_gemini_schema(v) for v in obj]
+    return obj
+
+
 def _convert_tools_to_google(
     openai_tools: List[Dict[str, Any]],
 ) -> List[Dict[str, Any]]:
@@ -261,7 +314,7 @@ def _convert_tools_to_google(
             {
                 "name": func.get("name", ""),
                 "description": func.get("description", ""),
-                "parameters": func.get("parameters", {}),
+                "parameters": _sanitize_gemini_schema(func.get("parameters", {})),
             }
         )
     return declarations
@@ -484,8 +537,8 @@ class CloudEngine(InferenceEngine):
                     break
 
         usage_data = data.get("usage", {})
-        prompt_tokens = usage_data.get("input_tokens", 0)
-        completion_tokens = usage_data.get("output_tokens", 0)
+        prompt_tokens = usage_data.get("input_tokens", 0) or 0
+        completion_tokens = usage_data.get("output_tokens", 0) or 0
 
         return {
             "content": content,
@@ -690,8 +743,8 @@ class CloudEngine(InferenceEngine):
                 content_parts.append(block.text)
 
         content = "\n".join(content_parts) if content_parts else ""
-        prompt_tokens = resp.usage.input_tokens if resp.usage else 0
-        completion_tokens = resp.usage.output_tokens if resp.usage else 0
+        prompt_tokens = (resp.usage.input_tokens if resp.usage else 0) or 0
+        completion_tokens = (resp.usage.output_tokens if resp.usage else 0) or 0
 
         result: Dict[str, Any] = {
             "content": content,
@@ -789,6 +842,19 @@ class CloudEngine(InferenceEngine):
             temperature=temperature,
             max_output_tokens=max_tokens,
         )
+        # Patch local (2026-07-29) : couper la reflexion interne de la famille
+        # 2.5, dont les tokens de "pensee" comptent dans max_output_tokens.
+        # Sur le prompt d'orchestration (~9,5k tokens, 91 outils), elle mangeait
+        # le plafond -> reponses VIDES intermittentes (content "",
+        # completion_tokens 0), meme a 8192. Google recommande budget 0 pour les
+        # usages sensibles a la latence ; la voix y gagne aussi. Reactivable via
+        # DAN_GEMINI_THINKING_BUDGET.
+        try:
+            config.thinking_config = genai_types.ThinkingConfig(
+                thinking_budget=int(os.environ.get("DAN_GEMINI_THINKING_BUDGET", "0"))
+            )
+        except Exception:
+            pass  # SDK sans ThinkingConfig ou modele sans support
         if system_text:
             config.system_instruction = system_text
 
@@ -821,7 +887,12 @@ class CloudEngine(InferenceEngine):
         tool_calls: list[Dict[str, Any]] = []
         candidates = getattr(resp, "candidates", None)
         if candidates:
-            parts = getattr(candidates[0].content, "parts", [])
+            # Patch local (2026-07-29) : content.parts vaut parfois None (reponse
+            # coupee par un filtre ou candidat vide) et l'attribut EXISTE, donc le
+            # defaut de getattr ne sert a rien -> TypeError sur le for. Vecu en
+            # 500 sur /v1/chat/completions agent_mode.
+            content = getattr(candidates[0], "content", None)
+            parts = getattr(content, "parts", None) or []
             for part in parts:
                 if hasattr(part, "function_call") and part.function_call:
                     fc = part.function_call
@@ -849,9 +920,12 @@ class CloudEngine(InferenceEngine):
             except (ValueError, AttributeError):
                 content = ""
 
+        # Patch local (2026-07-29) : les compteurs d'usage valent parfois None
+        # (l'attribut EXISTE mais est vide, meme piege que content.parts plus
+        # haut) -> TypeError sur l'addition. `or 0` apres le getattr.
         um = resp.usage_metadata
-        prompt_tokens = getattr(um, "prompt_token_count", 0) if um else 0
-        completion_tokens = getattr(um, "candidates_token_count", 0) if um else 0
+        prompt_tokens = (getattr(um, "prompt_token_count", 0) if um else 0) or 0
+        completion_tokens = (getattr(um, "candidates_token_count", 0) if um else 0) or 0
 
         result: Dict[str, Any] = {
             "content": content,
@@ -1165,6 +1239,19 @@ class CloudEngine(InferenceEngine):
             temperature=temperature,
             max_output_tokens=max_tokens,
         )
+        # Patch local (2026-07-29) : couper la reflexion interne de la famille
+        # 2.5, dont les tokens de "pensee" comptent dans max_output_tokens.
+        # Sur le prompt d'orchestration (~9,5k tokens, 91 outils), elle mangeait
+        # le plafond -> reponses VIDES intermittentes (content "",
+        # completion_tokens 0), meme a 8192. Google recommande budget 0 pour les
+        # usages sensibles a la latence ; la voix y gagne aussi. Reactivable via
+        # DAN_GEMINI_THINKING_BUDGET.
+        try:
+            config.thinking_config = genai_types.ThinkingConfig(
+                thinking_budget=int(os.environ.get("DAN_GEMINI_THINKING_BUDGET", "0"))
+            )
+        except Exception:
+            pass  # SDK sans ThinkingConfig ou modele sans support
         if system_text:
             config.system_instruction = system_text
 

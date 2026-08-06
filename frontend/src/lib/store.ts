@@ -80,6 +80,9 @@ interface Settings {
   temperature: number;
   maxTokens: number;
   speechEnabled: boolean;
+  // Dan: "mode outils" -> le chat web passe par l'orchestrator (Cerveau +
+  // outils + apprentissage). false = mode rapide (streaming direct, sans outils).
+  agentMode: boolean;
 }
 
 function loadSettings(): Settings {
@@ -92,7 +95,8 @@ function loadSettings(): Settings {
     defaultAgent: '',
     temperature: 0.7,
     maxTokens: 4096,
-    speechEnabled: false,
+    speechEnabled: true,
+    agentMode: true,
   };
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
@@ -180,11 +184,14 @@ interface AppState {
   setModels: (models: ModelInfo[]) => void;
   setModelsLoading: (loading: boolean) => void;
   setSelectedModel: (model: string) => void;
+  // Etat voix partage : VoiceControl ecrit, l'orbe (HudCore) lit.
+  voice: { status: string; speaking: boolean; thinking: boolean };
+  setVoice: (voice: { status: string; speaking: boolean; thinking: boolean }) => void;
   setServerInfo: (info: ServerInfo | null) => void;
   setSavings: (data: SavingsData | null) => void;
   incrementSavings: (usage: TokenUsage) => void;
 
-  // Live GPU metrics — streamed from /api/research system_metrics events.
+  // Live GPU metrics - streamed from /api/research system_metrics events.
   // When non-null, the System panel renders this instead of polled values
   // so Power (W) and Energy (kJ) update in real time during a research run.
   liveEnergy: LiveEnergyMetrics | null;
@@ -258,8 +265,11 @@ export const useAppStore = create<AppState>((set, get) => {
     settings: loadSettings(),
 
     commandPaletteOpen: false,
-    sidebarOpen: true,
-    systemPanelOpen: true,
+    // Patch local (2026-08-02) : fermes par defaut sur telephone. Ouverts,
+    // les deux panneaux couvrent tout l'ecran en 390 px et enterrent l'orbe
+    // et le chat (verifie par capture mobile).
+    sidebarOpen: typeof window === 'undefined' || window.innerWidth >= 768,
+    systemPanelOpen: typeof window === 'undefined' || window.innerWidth >= 1024,
 
     optInEnabled: localStorage.getItem(OPTIN_KEY) === 'true',
     optInDisplayName: localStorage.getItem(OPTIN_NAME_KEY) || '',
@@ -451,7 +461,28 @@ export const useAppStore = create<AppState>((set, get) => {
       ),
     setModelsLoading: (loading: boolean) => set({ modelsLoading: loading }),
     setSelectedModel: (model: string) => set({ selectedModel: model }),
-    setServerInfo: (info: ServerInfo | null) => set({ serverInfo: info }),
+    // Etat voix partage (patch local 2026-07-31) : alimente par VoiceControl,
+    // consomme par l'orbe (HudCore). L'orbe est le visage de la voix : il doit
+    // vivre au meme rythme qu'elle, pas seulement au rythme du chat texte.
+    voice: { status: 'unknown', speaking: false, thinking: false } as {
+      status: string;
+      speaking: boolean;
+      thinking: boolean;
+    },
+    setVoice: (voice: { status: string; speaking: boolean; thinking: boolean }) =>
+      set({ voice }),
+    setServerInfo: (info: ServerInfo | null) => {
+      set({ serverInfo: info });
+      // Patch local (2026-07-29) : adopter le modele actif du serveur quand
+      // rien n'est selectionne. /v1/models ne liste que les modeles LOCAUX
+      // (les cloud vivent dans l'onglet Cloud du palette), donc sur un
+      // navigateur vierge en moteur cloud la liste est vide, selectedModel
+      // reste vide et le bouton d'envoi est desactive : "meme bonjour ne
+      // part pas". /v1/info annonce pourtant le modele actif : on le prend.
+      if (info?.model && !get().selectedModel) {
+        set({ selectedModel: info.model });
+      }
+    },
     setSavings: (data: SavingsData | null) => set({ savings: data }),
     incrementSavings: (usage: TokenUsage) => {
       const cur = get().savings;

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import os
+import time
 import uuid
 from typing import Any
 
@@ -13,6 +16,7 @@ from openjarvis.core.types import Message, Role
 from openjarvis.server.models import (
     ChatCompletionChunk,
     ChatCompletionRequest,
+    ChatMessage,
     ChatCompletionResponse,
     Choice,
     ChoiceMessage,
@@ -151,6 +155,17 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
             return await _handle_stream_tools(
                 engine, model, request_body, complexity_info
             )
+        # Dan "mode outils" : streaming MAIS via l'orchestrator (Cerveau + outils
+        # + traces). L'agent tourne en entier puis le resultat est emis en SSE.
+        if request_body.agent_mode and agent is not None:
+            return _handle_stream_agent(
+                agent,
+                model,
+                request_body,
+                complexity_info,
+                trace_store=getattr(request.app.state, "trace_store", None),
+                bus=getattr(request.app.state, "bus", None),
+            )
         return await _handle_stream(engine, model, request_body, complexity_info)
 
     # Non-streaming: use agent if available, otherwise direct engine call.
@@ -170,7 +185,14 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
     # the agent to execute them), add an explicit opt-in header rather
     # than removing this guard — silent re-routing is what produced #414.
     if agent is not None and not request_body.tools:
-        return _handle_agent(agent, model, request_body, complexity_info)
+        return _handle_agent(
+            agent,
+            model,
+            request_body,
+            complexity_info,
+            trace_store=getattr(request.app.state, "trace_store", None),
+            bus=getattr(request.app.state, "bus", None),
+        )
 
     bus = getattr(request.app.state, "bus", None)
     return _handle_direct(
@@ -288,6 +310,8 @@ def _handle_agent(
     model: str,
     req: ChatCompletionRequest,
     complexity_info=None,
+    trace_store=None,
+    bus=None,
 ) -> ChatCompletionResponse:
     """Run through agent."""
     from openjarvis.agents._stubs import AgentContext
@@ -307,7 +331,24 @@ def _handle_agent(
     if model:
         agent._model = model
     try:
-        result = agent.run(input_text, context=ctx)
+        if trace_store is not None:
+            # Enregistre une trace de l'interaction (necessaire pour la boucle
+            # d'apprentissage : jarvis optimize skills lit ces traces).
+            from openjarvis.traces.collector import TraceCollector
+
+            # Le trace_store du serveur est deja abonne au bus (app.py) et
+            # sauvegarde via l'evenement TRACE_COMPLETE. Si on lui passe AUSSI
+            # le store en direct, la trace est sauvee deux fois (UNIQUE failed).
+            # Avec bus -> store=None (sauvegarde via l'abonnement, et le collector
+            # capte les events tool/inference pour des steps detaillees).
+            # Sans bus -> sauvegarde directe (trace minimale).
+            if bus is not None:
+                collector = TraceCollector(agent, store=None, bus=bus)
+            else:
+                collector = TraceCollector(agent, store=trace_store, bus=None)
+            result = collector.run(input_text, context=ctx)
+        else:
+            result = agent.run(input_text, context=ctx)
     finally:
         agent._model = original_model
 
@@ -342,6 +383,67 @@ def _handle_agent(
         ],
         usage=usage,
         complexity=complexity_info,
+    )
+
+
+def _handle_stream_agent(
+    agent,
+    model: str,
+    req: ChatCompletionRequest,
+    complexity_info=None,
+    trace_store=None,
+    bus=None,
+):
+    """Mode outils en streaming : execute l'orchestrator (Cerveau + outils +
+    traces) puis emet le resultat complet au format SSE. Pas de mot-a-mot en
+    direct (l'agent termine son raisonnement avant de repondre)."""
+    import json as _json
+
+    # Reutilise le chemin non-streaming (qui enregistre la trace).
+    response = _handle_agent(
+        agent, model, req, complexity_info, trace_store=trace_store, bus=bus
+    )
+    try:
+        content = response.choices[0].message.content or ""
+    except Exception:
+        content = ""
+
+    chunk_id = f"chatcmpl-{uuid.uuid4().hex[:12]}"
+
+    async def generate():
+        # chunk de role
+        role_chunk = ChatCompletionChunk(
+            id=chunk_id,
+            model=model,
+            choices=[StreamChoice(delta=DeltaMessage(role="assistant"))],
+        )
+        yield f"data: {role_chunk.model_dump_json()}\n\n"
+        # contenu (en un seul chunk : l'agent a deja tout produit)
+        content_chunk = ChatCompletionChunk(
+            id=chunk_id,
+            model=model,
+            choices=[StreamChoice(delta=DeltaMessage(content=content))],
+        )
+        yield f"data: {content_chunk.model_dump_json()}\n\n"
+        # chunk de fin
+        finish = ChatCompletionChunk(
+            id=chunk_id,
+            model=model,
+            choices=[StreamChoice(delta=DeltaMessage(), finish_reason="stop")],
+        )
+        finish_dict = _json.loads(finish.model_dump_json())
+        finish_dict.setdefault("telemetry", {})
+        finish_dict["telemetry"]["engine"] = "cloud"
+        finish_dict["telemetry"]["agent_mode"] = True
+        if complexity_info is not None:
+            finish_dict["complexity"] = complexity_info.model_dump()
+        yield f"data: {_json.dumps(finish_dict)}\n\n"
+        yield "data: [DONE]\n\n"
+
+    return StreamingResponse(
+        generate(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "Connection": "keep-alive"},
     )
 
 
@@ -843,6 +945,108 @@ async def server_info(request: Request):
     }
 
 
+# ---------------------------------------------------------------------------
+# MCP external servers (patch local Darius 2026-06-05 ; ecrase par git pull)
+# Expose la config [tools.mcp] au frontend (page Connexions / MCP).
+# ---------------------------------------------------------------------------
+
+
+@router.get("/v1/mcp/servers")
+async def list_mcp_servers(request: Request):
+    """Liste les serveurs MCP externes configures (Cerveau, etc.). Rapide."""
+    import json as _json
+
+    cfg = getattr(request.app.state, "config", None)
+    mcp = getattr(getattr(cfg, "tools", None), "mcp", None)
+    enabled = bool(getattr(mcp, "enabled", False))
+    raw = getattr(mcp, "servers", None) if mcp else None
+    try:
+        parsed = _json.loads(raw) if isinstance(raw, str) else (raw or [])
+    except Exception:
+        parsed = []
+    servers = []
+    for s in parsed:
+        if isinstance(s, str):
+            try:
+                s = _json.loads(s)
+            except Exception:
+                continue
+        if not isinstance(s, dict):
+            continue
+        if s.get("url"):
+            transport, target = "http", s.get("url")
+        elif s.get("command"):
+            transport = "stdio"
+            target = " ".join([s.get("command", "")] + list(s.get("args") or []))
+        else:
+            transport, target = "?", ""
+        servers.append(
+            {"name": s.get("name", "(sans nom)"), "transport": transport, "target": target}
+        )
+    return {"enabled": enabled, "servers": servers}
+
+
+@router.post("/v1/mcp/servers/check")
+async def check_mcp_servers(request: Request):
+    """Teste la connexion aux serveurs MCP (lent : lance le pont). Compte les outils."""
+    cfg = getattr(request.app.state, "config", None)
+    mcp = getattr(getattr(cfg, "tools", None), "mcp", None)
+    servers_raw = getattr(mcp, "servers", None) if mcp else None
+    if not servers_raw:
+        return {"connected": False, "tools": 0, "tool_names": []}
+    # Force enabled pour tester a la demande meme si le chargement auto est coupe.
+    class _ForcedMCP:
+        enabled = True
+        servers = servers_raw
+
+    try:
+        from openjarvis.mcp.loader import load_mcp_tools_from_config
+
+        tools, clients = load_mcp_tools_from_config(_ForcedMCP())
+        names = [getattr(t.spec, "name", "?") for t in tools]
+        for c in clients:
+            try:
+                c.close()
+            except Exception:
+                pass
+        return {"connected": len(tools) > 0, "tools": len(tools), "tool_names": names}
+    except Exception as exc:  # noqa: BLE001
+        return {"connected": False, "tools": 0, "tool_names": [], "error": str(exc)[:200]}
+
+
+# ---------------------------------------------------------------------------
+# TTS endpoint (patch local Darius 2026-06-05 ; ecrase par git pull)
+# Synthese vocale via edge-tts (voix FR neurales) pour que Dan parle dans l'UI.
+# ---------------------------------------------------------------------------
+
+
+@router.post("/v1/speech/tts")
+async def speech_tts(request: Request):
+    """Synthetise du texte en audio MP3 (edge-tts, voix FR neurale)."""
+    from fastapi import Response
+
+    body = await request.json()
+    text = (body.get("text") or "").strip()
+    voice = body.get("voice") or "fr-FR-HenriNeural"
+    if not text:
+        raise HTTPException(status_code=400, detail="'text' is required")
+    # Limite de longueur defensive (eviter des syntheses enormes)
+    text = text[:5000]
+    try:
+        import edge_tts
+
+        communicate = edge_tts.Communicate(text, voice)
+        audio = bytearray()
+        async for chunk in communicate.stream():
+            if chunk.get("type") == "audio":
+                audio.extend(chunk["data"])
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"TTS failed: {exc}")
+    if not audio:
+        raise HTTPException(status_code=502, detail="TTS returned no audio")
+    return Response(content=bytes(audio), media_type="audio/mpeg")
+
+
 @router.get("/health")
 async def health(request: Request):
     """Health check endpoint."""
@@ -899,6 +1103,315 @@ async def channel_status(request: Request):
     if bridge is None:
         return {"status": "not_configured"}
     return {"status": bridge.status().value}
+
+
+# ---------------------------------------------------------------------------
+# Voice endpoints — patch local (Darius, 2026-07-29)
+#
+# Pilotent le VoiceChannel (channels/voice_channel.py) : le sidecar Gemini
+# Live vit dans un process separe, le serveur ne fait que start/stop/status
+# et pousser du texte a dire. Volontairement PAS via config.channel
+# .default_channel : le micro ne demarre jamais tout seul au boot.
+# ---------------------------------------------------------------------------
+
+
+def _voice(request: Request):
+    """Singleton VoiceChannel sur app.state (cree au premier acces)."""
+    vc = getattr(request.app.state, "voice_channel", None)
+    if vc is None:
+        from openjarvis.channels.voice_channel import VoiceChannel
+
+        vc = VoiceChannel(bus=getattr(request.app.state, "bus", None))
+        request.app.state.voice_channel = vc
+    return vc
+
+
+@router.get("/v1/voice/status")
+async def voice_status(request: Request):
+    """Etat du sidecar voix, gros grain + detail pour l'orbe du HUD.
+
+    detail = {speaking, thinking, session} quand le sidecar repond ; absent
+    sinon. L'orbe s'en sert pour vivre au rythme de la voix : rayonne quand
+    Dan parle, s'accelere quand un outil travaille, respire quand il ecoute.
+    """
+    vc = _voice(request)
+    status = vc.status().value
+    payload = {"status": status}
+    if status == "connected":
+        detail = vc.state_detail()
+        if detail:
+            payload["detail"] = detail
+    return payload
+
+
+@router.post("/v1/voice/start")
+async def voice_start(request: Request):
+    """Demarre le sidecar voix (micro + session Gemini Live)."""
+    vc = _voice(request)
+    vc.connect()
+    return {"status": vc.status().value}
+
+
+@router.post("/v1/voice/stop")
+async def voice_stop(request: Request):
+    """Arrete le sidecar voix et libere le micro."""
+    vc = _voice(request)
+    vc.disconnect()
+    return {"status": vc.status().value}
+
+
+@router.post("/v1/voice/transcript")
+async def voice_transcript_post(request: Request):
+    """Recoit un tour vocal du sidecar (pont voix -> chat web, 2026-08-01).
+
+    Tampon circulaire en memoire : l'interface web le lit et affiche la
+    conversation vocale dans le chat. Sans ce pont, ce que Darius et Dan se
+    disent a voix haute n'existait nulle part a l'ecran.
+    """
+    body = await request.json()
+    turns = getattr(request.app.state, "voice_turns", None)
+    if turns is None:
+        turns = []
+        request.app.state.voice_turns = turns
+    import time as _time
+
+    turns.append({
+        "t": _time.time(),
+        "user": (body.get("user") or "").strip(),
+        "dan": (body.get("dan") or "").strip(),
+    })
+    del turns[:-200]  # borne : les 200 derniers tours suffisent
+    return {"status": "ok"}
+
+
+@router.get("/v1/voice/transcript")
+async def voice_transcript_get(request: Request, after: float = 0.0):
+    """Tours vocaux posterieurs a `after` (epoch). Poll par l'interface."""
+    turns = getattr(request.app.state, "voice_turns", []) or []
+    return {"turns": [t for t in turns if t["t"] > after]}
+
+
+@router.post("/v1/voice/say")
+async def voice_say(request: Request):
+    """Fait dire un texte a voix haute (annonces serveur, fins de tache)."""
+    body = await request.json()
+    text = (body.get("text") or "").strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="'text' is required")
+    ok = _voice(request).send("voice", text)
+    if not ok:
+        raise HTTPException(
+            status_code=503,
+            detail="Voice sidecar not connected (start it with /v1/voice/start)",
+        )
+    return {"status": "spoken"}
+
+
+# ---------------------------------------------------------------------------
+# Vision endpoints — patch local (Darius, 2026-08-04)
+#
+# Presence et identite devant l'ecran, produites par le capteur local
+# bin/dan-vision.py (YuNet + SFace, 100 % hors ligne, aucune image stockee).
+# Le capteur ecrit ~/.openjarvis/vision/state.json ; on le sert tel quel, avec
+# un garde de fraicheur : un etat plus vieux que 30 s ne vaut rien (capteur
+# mort), on renvoie stale au lieu d'affirmer une presence perimee.
+# ---------------------------------------------------------------------------
+
+
+def _vision_proc(request: Request):
+    """Superviseur du capteur vision : un seul processus, relance a la demande."""
+    import subprocess as _sp
+    import sys as _sys
+
+    proc = getattr(request.app.state, "vision_proc", None)
+    if proc is not None and proc.poll() is None:
+        return proc
+    script = _os_path_vision()
+    log = os.path.expanduser("~/.openjarvis/vision/sensor.log")
+    try:
+        fh = open(log, "a", encoding="utf-8", errors="replace")
+    except Exception:
+        fh = _sp.DEVNULL
+    proc = _sp.Popen(
+        [_sys.executable, script],
+        stdin=_sp.DEVNULL, stdout=fh,
+        stderr=_sp.STDOUT if fh is not _sp.DEVNULL else _sp.DEVNULL,
+        creationflags=getattr(_sp, "CREATE_NO_WINDOW", 0),
+    )
+    request.app.state.vision_proc = proc
+    return proc
+
+
+def _os_path_vision() -> str:
+    return os.environ.get(
+        "DAN_VISION_SCRIPT",
+        r"C:\Users\Darius\AppData\Local\OpenJarvis\bin\dan-vision.py",
+    )
+
+
+@router.post("/v1/tool")
+async def run_tool_direct(request: Request):
+    """VOIE COURTE : execute UN outil, sans modele et sans boucle ReAct.
+
+    Pose le 2026-08-05 apres mesure. La voix de Dan ne declarait que quatre
+    outils et renvoyait tout le fond a l'orchestrator, qui rejoue ses 52
+    schemas d'outils a CHAQUE tour de sa boucle, jusqu'a dix tours. Cout
+    mesure avant le premier mot : 3,4 s au mieux, 5,5 s en mediane, 10,2 s au
+    pire. Mark-XXXIX, lui, declarait ses 28 outils directement a la session
+    Live et executait la fonction sur place : un seul aller-retour, et c'est
+    la fluidite que Darius regrettait.
+
+    Cette route rend cette vitesse SANS dupliquer les connexions MCP : le
+    serveur reste le proprietaire unique des clients MCP, la voix ne fait que
+    demander l'execution d'un outil nomme. Aucun LLM dans le chemin.
+
+    Corps attendu : {"name": "search-cerveau", "arguments": {...}}
+    """
+    body = await request.json()
+    nom = (body or {}).get("name", "")
+    args = (body or {}).get("arguments") or {}
+    agent = getattr(request.app.state, "agent", None)
+    outils = getattr(agent, "_tools", None) or []
+    for outil in outils:
+        try:
+            spec_nom = outil.spec.name
+        except Exception:
+            continue
+        if spec_nom != nom:
+            continue
+        t0 = time.time()
+        try:
+            res = await asyncio.to_thread(outil.execute, **args)
+        except Exception as exc:
+            return {"ok": False, "error": f"{type(exc).__name__}: {exc}",
+                    "ms": int((time.time() - t0) * 1000)}
+        return {
+            "ok": bool(getattr(res, "success", True)),
+            "content": getattr(res, "content", str(res)),
+            "ms": int((time.time() - t0) * 1000),
+        }
+    return {"ok": False,
+            "error": f"outil « {nom} » absent",
+            "disponibles": [getattr(o.spec, "name", "?") for o in outils][:80]}
+
+
+@router.get("/v1/tool")
+async def list_tools_direct(request: Request):
+    """Outils reellement charges. Sert a diagnostiquer un MCP absent.
+
+    Il n'existait aucun moyen de savoir qu'un serveur MCP avait echoue :
+    l'echec etait avale en un avertissement sur une console lancee en fenetre
+    cachee. Darius decouvrait la panne en parlant a Dan, qui repondait « je ne
+    peux pas », sans savoir que l'outil manquait vraiment.
+    """
+    agent = getattr(request.app.state, "agent", None)
+    outils = getattr(agent, "_tools", None) or []
+    return {"total": len(outils),
+            "outils": sorted(getattr(o.spec, "name", "?") for o in outils)}
+
+
+@router.post("/v1/vision/start")
+async def vision_start(request: Request):
+    """Demarre le capteur de presence (webcam locale)."""
+    proc = _vision_proc(request)
+    return {"status": "running", "pid": proc.pid}
+
+
+@router.post("/v1/vision/stop")
+async def vision_stop(request: Request):
+    """Arrete le capteur et libere la webcam."""
+    proc = getattr(request.app.state, "vision_proc", None)
+    request.app.state.vision_proc = None
+    if proc is not None and proc.poll() is None:
+        try:
+            proc.terminate()
+            proc.wait(timeout=5)
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+    return {"status": "stopped"}
+
+
+@router.get("/v1/presence")
+async def presence():
+    import json as _json
+    import os as _os
+    import time as _time
+
+    path = _os.path.expanduser("~/.openjarvis/vision/state.json")
+    try:
+        state = _json.loads(open(path, encoding="utf-8").read())
+    except Exception:
+        return {"sensor": "off", "present": False, "authorized": False, "who": None}
+
+    age = _time.time() - float(state.get("t", 0))
+    if age > 30:
+        return {"sensor": "stale", "age_s": round(age), "present": False,
+                "authorized": False, "who": None}
+    return {
+        "sensor": "on",
+        "age_s": round(age, 1),
+        "present": bool(state.get("present")),
+        "authorized": bool(state.get("authorized")),
+        "who": state.get("who"),
+        "faces": state.get("faces", 0),
+        "others": state.get("others", 0),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Siri endpoint — patch local (Darius, 2026-08-02)
+#
+# Porte dediee au Raccourci iPhone « Dis Siri, Dan » : question en texte brut
+# entrante, reponse en texte brut sortante, pour que le Raccourci n'ait AUCUN
+# JSON a parser (Dicter le texte -> POST -> Enoncer le texte, 3 actions).
+# Passe par le MEME orchestrator que tout le reste : un seul cerveau.
+# ---------------------------------------------------------------------------
+
+
+@router.post("/v1/siri")
+async def siri_ask(request: Request):
+    from starlette.responses import PlainTextResponse
+
+    try:
+        body = await request.json()
+        question = (body.get("q") or "").strip()
+    except Exception:
+        question = (await request.body()).decode("utf-8", errors="replace").strip()
+    if not question:
+        return PlainTextResponse("Je n'ai pas entendu de question.", status_code=400)
+
+    agent = getattr(request.app.state, "agent", None)
+    if agent is None:
+        return PlainTextResponse("Le cerveau n'est pas charge.", status_code=503)
+
+    req = ChatCompletionRequest(
+        model=getattr(request.app.state, "model", "") or "gemini-2.5-flash",
+        messages=[ChatMessage(role="user", content=(
+            "[Question orale de Darius via Siri. Ses notes, regles, projets et "
+            "souvenirs vivent dans son vault : utilise search-cerveau avec des "
+            "MOTS-CLES (pas la question entiere) puis read-note si besoin. "
+            "Evite ask-cerveau (recuperation defaillante sur les questions "
+            "naturelles, vecu) et jamais file_read sur un chemin devine. "
+            "Reponds en 1 a 3 phrases faites pour etre LUES A VOIX HAUTE, "
+            "sans markdown ni liste.] "
+            + question
+        ))],
+        agent_mode=True,
+        stream=False,
+    )
+    response = _handle_agent(
+        agent,
+        req.model,
+        req,
+        None,
+        trace_store=getattr(request.app.state, "trace_store", None),
+        bus=getattr(request.app.state, "bus", None),
+    )
+    text = (response.choices[0].message.content or "").strip() or "Je n'ai rien a repondre."
+    return PlainTextResponse(text)
 
 
 # ---------------------------------------------------------------------------

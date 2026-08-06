@@ -42,6 +42,8 @@ _CHANNEL_MODULES = [
     "twilio_sms",
     "sendblue",
     "gmail",
+    # Patch local (Darius, 2026-07-29) : la voix temps reel comme channel.
+    "voice_channel",
 ]
 
 for _mod in _CHANNEL_MODULES:

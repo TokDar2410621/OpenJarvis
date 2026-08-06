@@ -13,7 +13,7 @@ interface HastNode {
 // promoted to a pill); other links + code/pre/script/style are skipped.
 const SKIP_TAGS = new Set(['code', 'pre', 'script', 'style']);
 
-// Matches `[N]` or `[N, M, ...]` — bracketed comma-separated digit lists.
+// Matches `[N]` or `[N, M, ...]` - bracketed comma-separated digit lists.
 // Whitespace inside the brackets is tolerated. An optional trailing
 // whitespace run is consumed when followed by sentence punctuation, so we
 // can render `… San Francisco [1].` without a stray space before the period.
@@ -72,9 +72,9 @@ function parseRefList(inner: string): number[] {
  * pill links to the underlying source.
  *
  * Patterns handled:
- *   • `[1]`             — single ref
- *   • `[4, 7, 20]`      — grouped refs → individual pills, no separators
- *   • `[1](https://…)`  — markdown link whose text is just a number; the
+ *   • `[1]`             - single ref
+ *   • `[4, 7, 20]`      - grouped refs → individual pills, no separators
+ *   • `[1](https://…)`  - markdown link whose text is just a number; the
  *                         inline URL is discarded in favor of the source-map
  *                         URL so all citations stay routed through Gmail.
  *
@@ -170,14 +170,14 @@ export function rehypeCitations(options: {
         continue;
       }
 
-      // 2. Other elements — recurse but don't transform inside <a>/code/etc.
+      // 2. Other elements - recurse but don't transform inside <a>/code/etc.
       if (child.type === 'element') {
         if (child.tagName !== 'a') walk(child);
         out.push(child);
         continue;
       }
 
-      // 3. Text node — look for [N] and [N, M, …] patterns.
+      // 3. Text node - look for [N] and [N, M, …] patterns.
       if (child.type === 'text' && typeof child.value === 'string') {
         const replaced = transformText(child.value);
         if (replaced) {

@@ -17,6 +17,10 @@ import {
   Loader2,
   ScrollText,
   Database,
+  Network,
+  Newspaper,
+  Brain,
+  Gauge,
 } from 'lucide-react';
 import { ConversationList } from './ConversationList';
 import { useAppStore } from '../../lib/store';
@@ -54,12 +58,16 @@ export function Sidebar() {
 
   const navItems = [
     { path: '/', icon: MessageSquare, label: 'Chat' },
-    { path: '/dashboard', icon: BarChart3, label: 'Dashboard' },
-    { path: '/data-sources', icon: Database, label: 'Data Sources' },
+    { path: '/dashboard', icon: BarChart3, label: 'Tableau de bord' },
+    { path: '/data-sources', icon: Database, label: 'Sources' },
+    { path: '/mcp', icon: Network, label: 'Connexions' },
+    { path: '/digest', icon: Newspaper, label: 'Briefing' },
+    { path: '/memory', icon: Brain, label: 'Mémoire' },
+    { path: '/system', icon: Gauge, label: 'Système' },
     { path: '/agents', icon: Bot, label: 'Agents' },
-    { path: '/logs', icon: ScrollText, label: 'Logs' },
-    { path: '/settings', icon: Settings, label: 'Settings' },
-    { path: '/get-started', icon: Rocket, label: 'Get Started' },
+    { path: '/logs', icon: ScrollText, label: 'Journaux' },
+    { path: '/settings', icon: Settings, label: 'Réglages' },
+    { path: '/get-started', icon: Rocket, label: 'Démarrage' },
   ];
 
   return (
@@ -119,7 +127,7 @@ export function Sidebar() {
                 style={{ color: 'var(--color-text-secondary)' }}
                 onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--color-bg-tertiary)')}
                 onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
-                title="New chat"
+                title="Nouvelle conversation"
               >
                 <Plus size={18} />
               </button>
@@ -149,12 +157,12 @@ export function Sidebar() {
                 style={{ color: deepResearch ? 'var(--color-accent)' : 'var(--color-text)' }}
               >
                 {deepResearch
-                  ? 'Deep Research'
-                  : selectedModel || serverInfo?.model || 'Select model'}
+                  ? 'Recherche approfondie'
+                  : selectedModel || serverInfo?.model || 'Choisir un modèle'}
               </span>
               {modelLoading && (
                 <span className="text-[10px] block text-left" style={{ color: 'var(--color-accent)' }}>
-                  Loading model...
+                  Chargement du modèle...
                 </span>
               )}
             </div>
@@ -177,7 +185,7 @@ export function Sidebar() {
               <Search size={14} style={{ color: 'var(--color-text-tertiary)' }} />
               <input
                 type="text"
-                placeholder="Search chats..."
+                placeholder="Rechercher une conversation..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="flex-1 bg-transparent outline-none text-sm"
@@ -199,11 +207,14 @@ export function Sidebar() {
                 <button
                   key={item.path}
                   onClick={() => navigate(item.path)}
-                  className="relative flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors w-full text-left cursor-pointer"
+                  className={`relative flex items-center gap-3 px-3 py-2 text-sm transition-colors w-full text-left cursor-pointer ${isActive ? 'hud-cut hud-cut-sm' : 'rounded-md'}`}
                   style={{
                     background: isActive ? 'var(--color-accent-subtle)' : 'transparent',
-                    color: isActive ? 'var(--color-text)' : 'var(--color-text-secondary)',
-                    fontWeight: isActive ? 500 : 400,
+                    color: isActive ? 'var(--color-accent)' : 'var(--color-text-secondary)',
+                    fontFamily: 'var(--font-hud)',
+                    fontSize: '0.72rem',
+                    letterSpacing: '0.12em',
+                    textTransform: 'uppercase',
                   }}
                   onMouseEnter={(e) => {
                     if (!isActive) e.currentTarget.style.background = 'var(--color-bg-secondary)';

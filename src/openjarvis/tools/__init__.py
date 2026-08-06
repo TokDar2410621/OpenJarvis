@@ -142,4 +142,18 @@ try:
 except ImportError:
     pass
 
+# Patch local (2026-07-31) : le module browser n'etait JAMAIS importe ici,
+# donc browser_navigate/click/type/screenshot/extract n'existaient pas dans
+# le registre malgre leur code complet. Decouvert en remplacant le pont
+# extension de page-agent (beta, en echec) par le navigateur natif.
+try:
+    import openjarvis.tools.browser  # noqa: F401
+except ImportError:
+    pass
+
+try:
+    import openjarvis.tools.browser_axtree  # noqa: F401
+except ImportError:
+    pass
+
 __all__ = ["BaseTool", "ToolExecutor", "ToolSpec"]

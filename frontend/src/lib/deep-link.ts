@@ -1,5 +1,5 @@
 /**
- * deep-link.ts — Handler for openjarvis:// deep links in the Tauri desktop app.
+ * deep-link.ts - Handler for openjarvis:// deep links in the Tauri desktop app.
  *
  * The Tauri deep-link plugin routes custom-scheme URLs to the frontend.
  * This module parses those URLs and extracts structured navigation targets

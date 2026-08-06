@@ -40,9 +40,15 @@ def open_browser(url: str) -> None:
     """
     if platform.system() == "Windows":
         try:
-            # The empty title argument after ``start`` is required: ``start``
-            # treats a single quoted argument as a window title, not a URL.
-            subprocess.run(["cmd", "/c", "start", "", url], check=False)
+            # Patch local (Darius, 2026-06-05) : os.startfile ouvre l'URL via le
+            # handler par defaut SANS passer par cmd. L'ancienne approche
+            # `cmd /c start "" url` cassait les URLs OAuth contenant des `&` :
+            # subprocess ne met pas de guillemets autour d'une URL sans espace,
+            # donc cmd interpretait les & comme separateurs de commandes et
+            # tronquait l'URL. NB: ce patch sera ecrase par un futur git pull.
+            import os
+
+            os.startfile(url)  # type: ignore[attr-defined]  # noqa: S606
             return
         except Exception:  # noqa: BLE001 - any spawn failure -> fall back
             pass

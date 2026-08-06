@@ -122,7 +122,7 @@ function StatusDot({ status }: { status: string }) {
 }
 
 function formatCost(cost?: number): string {
-  if (cost === undefined || cost === null) return '—';
+  if (cost === undefined || cost === null) return '-';
   return `$${cost.toFixed(4)}`;
 }
 
@@ -281,7 +281,7 @@ const TEMPLATE_INSTRUCTIONS: Record<string, string> = {
   'code_reviewer': 'Review the latest commits in [repo]. Check for bugs, security issues, and style violations. Summarize findings with file paths and line numbers.',
   'meeting-prep': 'Before my next meeting, pull context from my emails, messages, and past meetings with the attendees. Summarize key topics and suggest talking points.',
   'meeting_prep': 'Before my next meeting, pull context from my emails, messages, and past meetings with the attendees. Summarize key topics and suggest talking points.',
-  'personal_deep_research': 'Search across all my personal data — messages, emails, meetings, documents, and notes — to answer [my question]. Cite your sources.',
+  'personal_deep_research': 'Search across all my personal data - messages, emails, meetings, documents, and notes - to answer [my question]. Cite your sources.',
   'inbox_triager': 'Check my recent emails and messages. Categorize them by priority (urgent, important, FYI, spam). Summarize the top items I should act on.',
 };
 
@@ -290,7 +290,7 @@ function Tooltip({ text }: { text: string }) {
 }
 
 // ---------------------------------------------------------------------------
-// ToolsPicker — dev-inventory style tool selector used by the launch wizard
+// ToolsPicker - dev-inventory style tool selector used by the launch wizard
 // ---------------------------------------------------------------------------
 
 const TOOL_CATEGORY_ORDER = [
@@ -356,7 +356,7 @@ function ToolsPicker({
   const [pulseKey, setPulseKey] = useState(0);
 
   // Channels (source === 'channel') live in ChannelRegistry and aren't
-  // directly callable by the LLM — the agent talks to them through the
+  // directly callable by the LLM - the agent talks to them through the
   // `channel_send` tool. Showing them in the tools picker is misleading,
   // so filter them out; channel bindings are configured separately.
   const tollableTools = tools.filter((t) => t.source !== 'channel');
@@ -615,7 +615,7 @@ function ToolsPicker({
                 color: 'var(--color-text-tertiary)',
               }}
             >
-              {hovered ? `— ${hint}` : hint}
+              {hovered ? `- ${hint}` : hint}
             </span>
           </div>
         </div>
@@ -785,7 +785,7 @@ function LaunchWizard({
       <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: 'rgba(0,0,0,0.6)' }}>
         <div className="rounded-xl p-6 w-full max-w-lg" style={{ background: 'var(--color-bg)', border: '1px solid var(--color-border)' }}>
           <div className="flex justify-between items-center mb-4">
-            <h2 className="text-lg font-semibold" style={{ color: 'var(--color-text)' }}>New Agent — Choose Template</h2>
+            <h2 className="text-lg font-semibold" style={{ color: 'var(--color-text)' }}>New Agent - Choose Template</h2>
             <button onClick={onClose} className="p-1 rounded hover:bg-opacity-10" style={{ color: 'var(--color-text-tertiary)' }}><X size={18} /></button>
           </div>
           <div className="grid grid-cols-2 gap-3">
@@ -1333,7 +1333,7 @@ function AgentCard({
 }
 
 // ---------------------------------------------------------------------------
-// Detail view — Configuration grid with editable model
+// Detail view - Configuration grid with editable model
 // ---------------------------------------------------------------------------
 
 function AgentInstructionSection({ agent, onAgentUpdated }: { agent: ManagedAgent; onAgentUpdated: () => void }) {
@@ -1384,7 +1384,7 @@ function AgentInstructionSection({ agent, onAgentUpdated }: { agent: ManagedAgen
         </div>
       ) : (
         <p className="text-sm" style={{ color: currentInstruction ? 'var(--color-text)' : 'var(--color-text-tertiary)' }}>
-          {currentInstruction || '(No instruction set — click Edit to add one)'}
+          {currentInstruction || '(No instruction set - click Edit to add one)'}
         </p>
       )}
     </div>
@@ -1539,7 +1539,7 @@ function AgentConfigGrid({ agent, onAgentUpdated }: { agent: ManagedAgent; onAge
 }
 
 // ---------------------------------------------------------------------------
-// Detail view — Interact tab
+// Detail view - Interact tab
 // ---------------------------------------------------------------------------
 
 /** One entry in the live activity feed assembled from agent events. */
@@ -1575,12 +1575,12 @@ function stepToToolCall(
 }
 
 // ---------------------------------------------------------------------------
-// Interact tab — trace viewer (top) + follow-up chat (bottom).
+// Interact tab - trace viewer (top) + follow-up chat (bottom).
 //
 // The chat input doesn't open a side-channel chat; it triggers a real ad-hoc
 // agent run (execute_tick) with the user's question as input. The trace area
 // shows that run live (tick + tool calls over the events WebSocket) and, when
-// idle, the last run's trace steps plus the agent's resulting findings — so
+// idle, the last run's trace steps plus the agent's resulting findings - so
 // users can interrogate the agent about its work ("tell me more about X").
 // ---------------------------------------------------------------------------
 function InteractTab({ agentId, agentStatus, onRunStateChange }: { agentId: string; agentStatus: string; onRunStateChange?: () => void }) {
@@ -1736,7 +1736,7 @@ function InteractTab({ agentId, agentStatus, onRunStateChange }: { agentId: stri
     'agent_tick_error',
   ]);
 
-  // Fallback poll — WS is primary, but this catches missed tick_end events and
+  // Fallback poll - WS is primary, but this catches missed tick_end events and
   // runs started elsewhere (e.g. the scheduler or the Overview "Run" button).
   useEffect(() => {
     const iv = setInterval(async () => {
@@ -1852,7 +1852,7 @@ function InteractTab({ agentId, agentStatus, onRunStateChange }: { agentId: stri
         )}
 
         {isBusy ? (
-          /* LIVE view — current tick */
+          /* LIVE view - current tick */
           <>
             {liveItems.map((it) =>
               it.kind === 'tool' ? (
@@ -1880,7 +1880,7 @@ function InteractTab({ agentId, agentStatus, onRunStateChange }: { agentId: stri
             </div>
           </>
         ) : (
-          /* IDLE view — last run's trace + findings */
+          /* IDLE view - last run's trace + findings */
           <>
             {traceSteps.length > 0 && (
               <div className="space-y-2">
@@ -1943,7 +1943,7 @@ function InteractTab({ agentId, agentStatus, onRunStateChange }: { agentId: stri
         />
         <div className="flex items-center justify-between mt-2">
           <span className="text-xs" style={{ color: 'var(--color-text-tertiary)' }}>
-            Sends your question as an ad-hoc run — results appear in the trace above.
+            Sends your question as an ad-hoc run - results appear in the trace above.
           </span>
           <button
             onClick={handleAsk}
@@ -2079,7 +2079,7 @@ function ChannelsTab({ agentId }: { agentId: string }) {
                   <div style={{ fontSize: 12, color: c.chunks > 0 ? 'var(--color-success)' : 'var(--color-warning)' }}>
                     {c.chunks > 0
                       ? `${c.chunks.toLocaleString()} ${unit}`
-                      : 'Connected — no data synced yet'}
+                      : 'Connected - no data synced yet'}
                   </div>
                 </div>
                 <button
@@ -2374,11 +2374,11 @@ const MESSAGING_CHANNELS: MessagingChannelConfig[] = [
     setupSteps: [
       '1. Go to api.slack.com/apps → click "Create New App" → choose "From an app manifest"',
       '2. Select your workspace. When asked for the manifest format, choose JSON. Then paste the manifest below (click "Copy" to copy it):',
-      'COPYABLE:{"display_information":{"name":"OpenJarvis"},"features":{"app_home":{"home_tab_enabled":true,"messages_tab_enabled":true,"messages_tab_read_only_enabled":false},"bot_user":{"display_name":"OpenJarvis","always_online":true}},"oauth_config":{"scopes":{"bot":["chat:write","im:write","im:read","im:history","mpim:read","mpim:history","users:read","channels:read","channels:history","channels:join","groups:read","groups:history","app_mentions:read"]}},"settings":{"event_subscriptions":{"bot_events":["message.im"]},"socket_mode_enabled":true}}',
+      'COPYABLE:{"display_information":{"name":"Dan"},"features":{"app_home":{"home_tab_enabled":true,"messages_tab_enabled":true,"messages_tab_read_only_enabled":false},"bot_user":{"display_name":"Dan","always_online":true}},"oauth_config":{"scopes":{"bot":["chat:write","im:write","im:read","im:history","mpim:read","mpim:history","users:read","channels:read","channels:history","channels:join","groups:read","groups:history","app_mentions:read"]}},"settings":{"event_subscriptions":{"bot_events":["message.im"]},"socket_mode_enabled":true}}',
       '3. Click "Next" → review the summary → click "Create". Then go to "Install App" in the left sidebar → click "Install to Workspace" → click "Allow"',
       '4. In the left sidebar, click "OAuth & Permissions". Copy the "Bot User OAuth Token" (starts with xoxb-...)',
       '5. In the left sidebar, click "Basic Information" → scroll to "App-Level Tokens" → click "Generate Token and Scopes" → name it "socket" → click "Add Scope" → select "connections:write" → click "Generate" → copy the token (starts with xapp-...)',
-      '6. (Optional) Still in "Basic Information", scroll to "Display Information" → upload the OpenJarvis icon as the app icon',
+      '6. (Optional) Still in "Basic Information", scroll to "Display Information" → upload the Dan icon as the app icon',
       '7. Paste both tokens below and click Connect',
     ],
     fields: [
@@ -2386,12 +2386,12 @@ const MESSAGING_CHANNELS: MessagingChannelConfig[] = [
       { key: 'app_token', label: 'App Token', placeholder: 'xapp-...', type: 'password', required: true },
     ],
     activeLabel: () => 'Connected to Slack',
-    howToUse: () => 'Open Slack and DM @OpenJarvis to talk to your agent.',
+    howToUse: () => 'Open Slack and DM @Dan to talk to your agent.',
   },
 ];
 
 // ---------------------------------------------------------------------------
-// SendBlue webhook step — ngrok tunnel + registration
+// SendBlue webhook step - ngrok tunnel + registration
 // ---------------------------------------------------------------------------
 
 function SendBlueWebhookStep({
@@ -2491,7 +2491,7 @@ function SendBlueWebhookStep({
 }
 
 // ---------------------------------------------------------------------------
-// SendBlue setup wizard — guided multi-step flow
+// SendBlue setup wizard - guided multi-step flow
 // ---------------------------------------------------------------------------
 
 function SendBlueWizard({
@@ -2573,7 +2573,7 @@ function SendBlueWizard({
         setSelectedNumber(result.numbers[0]);
         setStep('verified');
       } else if (result.valid) {
-        // Free tier / shared line — no dedicated number returned
+        // Free tier / shared line - no dedicated number returned
         // Move to verified step so user can enter the number manually
         setNumbers([]);
         setSelectedNumber('');
@@ -2603,7 +2603,7 @@ function SendBlueWizard({
         const webhookUrl = `${window.location.origin}/webhooks/sendblue`;
         await sendblueRegisterWebhook(apiKey, apiSecret, webhookUrl);
       } catch {
-        // Non-fatal — user may need to set up ngrok manually
+        // Non-fatal - user may need to set up ngrok manually
       }
       setStep('done');
       onDone();
@@ -2639,7 +2639,7 @@ function SendBlueWizard({
           <div style={{ flex: 1 }}>
             <div style={{ fontWeight: 600, fontSize: 13 }}>iMessage / SMS</div>
             <div style={{ fontSize: 11, color: healthy ? 'var(--color-success)' : 'var(--color-warning)' }}>
-              {healthy ? `Active on ${activeNumber}` : `Disconnected — ${activeNumber}`}
+              {healthy ? `Active on ${activeNumber}` : `Disconnected - ${activeNumber}`}
             </div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -2711,7 +2711,7 @@ function SendBlueWizard({
     );
   }
 
-  // Not active — setup wizard
+  // Not active - setup wizard
   return (
     <div style={cardStyle}>
       {/* Header */}
@@ -2723,7 +2723,7 @@ function SendBlueWizard({
         <div style={{ flex: 1 }}>
           <div style={{ fontWeight: 600, fontSize: 13 }}>iMessage / SMS</div>
           <div style={{ fontSize: 11, color: 'var(--color-text-secondary)' }}>
-            Your agent gets its own phone number — text it via iMessage or SMS
+            Your agent gets its own phone number - text it via iMessage or SMS
           </div>
         </div>
         <button
@@ -2785,7 +2785,7 @@ function SendBlueWizard({
         </div>
       )}
 
-      {/* Step 2: Number found — confirm + connect */}
+      {/* Step 2: Number found - confirm + connect */}
       {(step === 'verified' || step === 'connecting') && (
         <div style={{ borderTop: '1px solid var(--color-border)', padding: 14, background: 'var(--color-bg)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
@@ -2858,7 +2858,7 @@ function SendBlueWizard({
         </div>
       )}
 
-      {/* Step 3: Done — success + webhook setup */}
+      {/* Step 3: Done - success + webhook setup */}
       {step === 'done' && (
         <SendBlueWebhookStep
           apiKey={apiKey}
@@ -2931,7 +2931,7 @@ function MessagingTab({ agentId }: { agentId: string }) {
         Connect a messaging channel so you can talk to your agent from your phone or other devices.
       </div>
 
-      {/* SendBlue wizard — primary option */}
+      {/* SendBlue wizard - primary option */}
       <SendBlueWizard
         agentId={agentId}
         binding={bindings.find((b) => b.channel_type === 'sendblue')}
@@ -3248,12 +3248,12 @@ function LogsTab({ agentId }: { agentId: string }) {
 
   useEffect(() => {
     loadData();
-    // Fallback slow poll — WS is primary, this catches missed events
+    // Fallback slow poll - WS is primary, this catches missed events
     const interval = setInterval(loadData, 30000);
     return () => clearInterval(interval);
   }, [loadData]);
 
-  // Event-driven refresh — trace/learning entries are created by tick + tool events
+  // Event-driven refresh - trace/learning entries are created by tick + tool events
   useAgentEvents(agentId, loadData, [
     'agent_tick_end',
     'agent_tick_error',
@@ -3535,7 +3535,7 @@ export function AgentsPage() {
           }
           prevStatuses.current[agent.id] = agent.status;
         }
-        // Keep the agent list — and the derived selectedAgent status badge —
+        // Keep the agent list - and the derived selectedAgent status badge -
         // live. This poll previously fetched statuses only to fire error
         // toasts and threw the result away, so a detail header could stay
         // stuck on "running" after a tick finished on the backend.
@@ -3607,7 +3607,7 @@ export function AgentsPage() {
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs"
                 style={{ background: 'var(--color-success)20', color: 'var(--color-success)', border: '1px solid var(--color-success)40' }}
               >
-                <MessageSquare size={13} /> Chat ready — just type below
+                <MessageSquare size={13} /> Chat ready - just type below
               </span>
             ) : (
               <button
@@ -3731,7 +3731,7 @@ export function AgentsPage() {
               </div>
             )}
 
-            {/* Usage stats + savings — single compact row */}
+            {/* Usage stats + savings - single compact row */}
             {(() => {
               const inTok = selectedAgent.input_tokens ?? 0;
               const outTok = selectedAgent.output_tokens ?? 0;

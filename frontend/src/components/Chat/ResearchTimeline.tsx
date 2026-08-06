@@ -144,7 +144,7 @@ export function ResearchTimeline({ traces, isLive, hasContent }: Props) {
   const showSynthesizing = isLive && allComplete && !hasContent;
 
   // Auto-collapse the timeline the moment synthesis text begins streaming.
-  // Subsequent user toggles win — we only fire the auto-collapse once per
+  // Subsequent user toggles win - we only fire the auto-collapse once per
   // false→true transition of hasContent.
   const [expanded, setExpanded] = useState(true);
   const prevHasContent = useRef(false);
@@ -157,7 +157,7 @@ export function ResearchTimeline({ traces, isLive, hasContent }: Props) {
 
   if (!showAnalyzing && traces.length === 0) return null;
 
-  // No collapse affordance before any traces have arrived — just the
+  // No collapse affordance before any traces have arrived - just the
   // analyzing status sitting alone.
   if (traces.length === 0) {
     return (

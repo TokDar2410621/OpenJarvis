@@ -41,10 +41,22 @@ class MCPToolAdapter(BaseTool):
             text = "\n".join(
                 p.get("text", "") for p in content_parts if isinstance(p, dict)
             )
+            # Certains serveurs MCP annoncent isError=false tout en renvoyant
+            # un texte d'echec. page-agent le fait systematiquement : mesure du
+            # 2026-08-05 sur traces.db, 12 execute_task sur 20 rendaient
+            # « Task failed.  Task aborted » avec succes=true, en 0,03 a 5,8 s.
+            #
+            # Consequence directe : Dan annonce « c'est fait » alors que rien
+            # n'a eu lieu. Son propre prompt qualifie ce mensonge de pire faute
+            # possible envers Darius ; il ne venait pas de la voix, la couche
+            # outil le lui soufflait.
+            echec = text.lstrip().lower().startswith(
+                ("task failed", "task aborted", "error:", "hub is not connected")
+            )
             return ToolResult(
                 tool_name=self._spec.name,
-                content=text,
-                success=not result.get("isError", False),
+                content=(f"ECHEC : {text}" if echec else text),
+                success=not result.get("isError", False) and not echec,
             )
         except Exception as exc:
             return ToolResult(

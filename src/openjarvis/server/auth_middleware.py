@@ -25,7 +25,11 @@ class AuthMiddleware(BaseHTTPMiddleware):
         self._api_key = api_key or os.environ.get("OPENJARVIS_API_KEY", "")
 
     async def dispatch(self, request: Request, call_next):  # noqa: ANN001
-        if self._api_key and self._requires_auth(request.url.path):
+        if (
+            self._api_key
+            and self._requires_auth(request.url.path)
+            and not self._is_loopback(request)
+        ):
             auth = request.headers.get("Authorization", "")
             if not auth:
                 return JSONResponse(
@@ -39,6 +43,23 @@ class AuthMiddleware(BaseHTTPMiddleware):
                     status_code=401,
                 )
         return await call_next(request)
+
+    @staticmethod
+    def _is_loopback(request: Request) -> bool:
+        """Patch local (Darius, 2026-07-29) : localhost est exempte de cle.
+
+        La cle API protege l'acces DISTANT (telephone en LAN, port expose).
+        Depuis la machine elle-meme, elle ne protege rien : tout process local
+        peut lire OPENJARVIS_API_KEY dans l'environnement. Exiger la cle en
+        loopback ne fait que casser l'interface web locale en silence (vecu :
+        toutes les requetes du navigateur en 401, bouton voix muet).
+        On se fie a l'adresse de la socket (request.client), pas au header
+        Host, qui est forgeable.
+        """
+        client = request.client
+        if client is None:
+            return False
+        return client.host in ("127.0.0.1", "::1")
 
     @staticmethod
     def _requires_auth(path: str) -> bool:

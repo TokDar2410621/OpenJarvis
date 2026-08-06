@@ -28,6 +28,9 @@ class ChatCompletionRequest(BaseModel):
     max_tokens: int = 1024
     stream: bool = False
     tools: Optional[List[Dict[str, Any]]] = None
+    # Dan: "mode outils" -> passe par l'orchestrator (Cerveau + outils + traces)
+    # meme en streaming. Le resultat est renvoye en SSE une fois l'agent termine.
+    agent_mode: bool = False
 
 
 # ---------------------------------------------------------------------------

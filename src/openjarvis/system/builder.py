@@ -414,8 +414,15 @@ class SystemBuilder:
                                 ]
                             tools.extend(external_tools)
                         except Exception as exc:
+                            # Nommer le serveur fautif : sans lui, un echec sur
+                            # un seul serveur ressemble a une panne globale et
+                            # coute une demi-heure de diagnostic.
+                            failed = "<unparsed>"
+                            if isinstance(server_cfg, dict):
+                                failed = server_cfg.get("name", "<unnamed>")
                             logger.warning(
-                                "Failed to discover external MCP tools: %s",
+                                "Failed to discover external MCP tools from '%s': %s",
+                                failed,
                                 exc,
                             )
             except (json.JSONDecodeError, TypeError) as exc:
@@ -590,19 +597,34 @@ class SystemBuilder:
         command = cfg.get("command", "")
         args = cfg.get("args", [])
 
-        if url:
-            transport = StreamableHTTPTransport(url=url, token=token)
-        elif command:
-            transport = StdioTransport(command=[command] + args)
-        else:
+        if not url and not command:
             logger.warning(
                 "MCP server '%s' has neither 'url' nor 'command' — skipping",
                 name,
             )
             return []
 
-        client = MCPClient(transport)
-        client.initialize()
+        # Patch local (2026-07-29) : partager le cache client de mcp.loader.
+        # serve() construit le systeme plusieurs fois (agent principal + agent
+        # channel) et cette fonction relancait un serveur MCP a chaque passe.
+        # Le Cerveau y survivait de justesse ; page-agent non, parce qu'il tient
+        # un port exclusif (38401) : la 2e instance mourait sur EADDRINUSE et
+        # l'orphelin gardait le port, faisant echouer tous les demarrages
+        # suivants. loader.py avait deja ce cache, ce chemin l'ignorait.
+        from openjarvis.mcp.loader import _CLIENT_CACHE
+
+        cache_key = json.dumps(
+            {"url": url, "command": command, "args": args}, sort_keys=True
+        )
+        client = _CLIENT_CACHE.get(cache_key)
+        if client is None:
+            if url:
+                transport = StreamableHTTPTransport(url=url, token=token)
+            else:
+                transport = StdioTransport(command=[command] + args)
+            client = MCPClient(transport)
+            client.initialize()
+            _CLIENT_CACHE[cache_key] = client
 
         self._mcp_clients.append(client)
 

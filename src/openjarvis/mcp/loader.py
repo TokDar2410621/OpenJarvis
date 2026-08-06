@@ -29,6 +29,14 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# Cache de clients MCP par serveur (cle = url/command/args). Evite de lancer
+# PLUSIEURS instances de mcp-remote pour le MEME serveur : serve.py charge les
+# outils 2x (agent principal + agent channel), ce qui creait 2 connexions au
+# Cerveau dont les renouvellements de token (refresh rotatif) s'invalidaient
+# mutuellement -> reconnexion en boucle. Avec ce cache, une seule instance par
+# serveur est partagee (comme le connecteur unique de Claude).
+_CLIENT_CACHE: dict[str, Any] = {}
+
 
 def load_mcp_tools_from_config(
     mcp_cfg: Any,
@@ -91,19 +99,27 @@ def load_mcp_tools_from_config(
             command = cfg.get("command", "")
             args = cfg.get("args", [])
 
-            if url:
-                transport = StreamableHTTPTransport(url=url, token=token)
-            elif command:
-                transport = StdioTransport(command=[command] + args)
-            else:
-                logger.warning(
-                    "MCP server '%s' has neither 'url' nor 'command' — skipping",
-                    name,
-                )
-                continue
+            # Reutiliser un client deja connecte pour ce meme serveur (une seule
+            # instance mcp-remote partagee entre tous les appelants du process).
+            cache_key = json.dumps(
+                {"url": url, "command": command, "args": args}, sort_keys=True
+            )
+            client = _CLIENT_CACHE.get(cache_key)
+            if client is None:
+                if url:
+                    transport = StreamableHTTPTransport(url=url, token=token)
+                elif command:
+                    transport = StdioTransport(command=[command] + args)
+                else:
+                    logger.warning(
+                        "MCP server '%s' has neither 'url' nor 'command' — skipping",
+                        name,
+                    )
+                    continue
 
-            client = MCPClient(transport)
-            client.initialize()
+                client = MCPClient(transport)
+                client.initialize()
+                _CLIENT_CACHE[cache_key] = client
             clients.append(client)
 
             provider = MCPToolProvider(client)

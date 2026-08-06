@@ -105,12 +105,26 @@ class MCPClient:
         """Call a tool on the server.
 
         Returns the result dictionary with ``content`` and ``isError`` fields.
+
+        Reprend la main sur un serveur mort (2026-08-05). Le transport sait
+        maintenant relancer un sous-processus disparu, mais un serveur MCP
+        fraichement relance exige la poignee de main « initialize » avant tout
+        appel : sans elle il rejette la requete. On retente donc UNE fois, en
+        reinitialisant, ce que faisait deja le mcp_bridge de Mark-XXXIX.
+
+        Sans ce rattrapage, un seul depassement de delai condamnait l'outil
+        jusqu'au prochain redemarrage complet de Dan : page-agent est reste
+        muet une nuit entiere, et Dan repondait « je ne peux pas cliquer ».
         """
-        response = self._send(
-            "tools/call",
-            {"name": name, "arguments": arguments or {}},
-        )
-        return response.result
+        params = {"name": name, "arguments": arguments or {}}
+        try:
+            return self._send("tools/call", params).result
+        except RuntimeError as exc:
+            if "not running" not in str(exc).lower():
+                raise
+            self._initialized = False
+            self.initialize()
+            return self._send("tools/call", params).result
 
     def close(self) -> None:
         """Close the transport connection."""
